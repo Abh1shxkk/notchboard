@@ -601,7 +601,9 @@ textarea::placeholder { color: var(--muted); }
 .backdrop .b4 { width: 26vw; height: 26vw; left: 24vw; top: -12vh; background: #e9a48c; animation-duration: 50s; animation-delay: -6s; }
 :root[data-theme="dark"] .backdrop i { opacity: .22; }
 @keyframes drift { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(4vw, -3vh) scale(1.08); } 100% { transform: translate(-3vw, 4vh) scale(.95); } }
-.app { position: relative; z-index: 1; }
+/* Positioned (so it paints above the backdrop, which comes earlier in the DOM) but WITHOUT z-index:
+   a z-index here would create a stacking context and trap expanded cards (z 80) under the scrim (z 70). */
+.app { position: relative; }
 
 /* Frosted cards: translucent tint + blur + light rim. Children keep solid colours. */
 .board > .card {

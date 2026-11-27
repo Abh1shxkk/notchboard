@@ -27,6 +27,15 @@
 
 <sub>Screenshots use generic demo data.</sub>
 
+## Demo videos
+
+| Video | Format | |
+|---|---|---|
+| [Instagram Reel](store/notchboard-reel-instagram.mp4) | 1080×1920 · 48 s · with music | Reels, Stories, Shorts |
+| [Product promo](store/notchboard-promo.mp4) | 1920×1080 · 48 s | YouTube, LinkedIn, X |
+
+The soundtrack ([notchboard-soundtrack.wav](store/notchboard-soundtrack.wav)) is original and synthesised for this project, so it is free to reuse.
+
 ## Features
 
 - **Floating dock** of your tools with macOS-style magnification. A dot under an icon means the tool is already open; clicking it switches to that tab instead of opening a duplicate.
