@@ -78,13 +78,26 @@
     /* Each section has its own hue (the same run of colours as the side tiles): a soft wash in one corner,
        a numbered marker, and a faint light that follows the pointer inside the section. */
     @property --sa { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
-    section.pad { --h: var(--c1); --wx: 100%; --wy: 0%; --sx: 50%; --sy: 50%; transition: --sa .5s ease;
+    :root { --wa: 17%; --wb: 9%; } :root[data-theme="dark"] { --wa: 24%; --wb: 13%; }
+    section.pad { --h: var(--c1); --h2: var(--c2); --wx: 100%; --wy: 0%; --ox: 0%; --oy: 100%; --sx: 50%; --sy: 50%; transition: --sa .5s ease;
       background: radial-gradient(420px circle at var(--sx) var(--sy), color-mix(in srgb, var(--h) var(--sa), transparent), transparent 70%),
-                  radial-gradient(62% 80% at var(--wx) var(--wy), color-mix(in srgb, var(--h) 12%, transparent), transparent 72%); }
+                  radial-gradient(64% 85% at var(--wx) var(--wy), color-mix(in srgb, var(--h) var(--wa), transparent), transparent 72%),
+                  radial-gradient(46% 60% at var(--ox) var(--oy), color-mix(in srgb, var(--h2) var(--wb), transparent), transparent 70%); }
     section.pad.lit { --sa: 10%; }
-    #dock { --h: var(--c2); } #features { --h: var(--c3); --wx: 0%; --wy: 100%; } #try { --h: var(--c4); }
-    #yours { --h: var(--c5); --wx: 0%; --wy: 100%; } #install { --h: var(--c6); } #private { --h: var(--c1); --wx: 0%; --wy: 100%; }
-    footer { background: radial-gradient(55% 85% at 50% 100%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%); }
+    #dock { --h: var(--c2); --h2: var(--c3); } #features { --h: var(--c3); --h2: var(--c4); --wx: 0%; --wy: 100%; --ox: 100%; --oy: 0%; } #try { --h: var(--c4); --h2: var(--c5); }
+    #yours { --h: var(--c5); --h2: var(--c6); --wx: 0%; --wy: 100%; --ox: 100%; --oy: 0%; } #install { --h: var(--c6); --h2: var(--c5); } #private { --h: var(--c1); --h2: var(--c2); --wx: 0%; --wy: 100%; --ox: 100%; --oy: 0%; }
+    header.hero { --wx: 50%; --wy: 0%; background: radial-gradient(60% 520px at 50% 0, color-mix(in srgb, var(--accent) var(--wb), transparent), transparent 72%); }
+    footer { --wx: 50%; --wy: 100%; background: radial-gradient(55% 85% at 50% 100%, color-mix(in srgb, var(--accent) var(--wa), transparent), transparent 70%); }
+    /* Texture inside the page: a dot grid that is strongest in each section's colour corner and fades out,
+       plus a few tiles stepping in from that corner, echoing the side spaces. */
+    .tex, .deco { position: absolute; z-index: -1; pointer-events: none; }
+    .tex { inset: 0; background: radial-gradient(circle, var(--line2) 1.1px, transparent 1.7px) 0 0 / 22px 22px;
+      -webkit-mask: radial-gradient(70% 90% at var(--wx) var(--wy), #000 0, transparent 76%); mask: radial-gradient(70% 90% at var(--wx) var(--wy), #000 0, transparent 76%); }
+    .deco { top: 0; right: 0; width: 196px; height: 84px; }
+    .deco.bl { top: auto; right: auto; bottom: 0; left: 0; }
+    .deco b { position: absolute; width: 27px; height: 27px; border-radius: 3px; background: var(--c); opacity: var(--o); transition: opacity .5s, transform .5s var(--spring); }
+    section.pad.lit .deco b { opacity: calc(var(--o) * 1.6); transform: scale(.9); }
+    @media (max-width: 900px) { .deco { display: none; } }
     .secno { position: absolute; top: clamp(56px, 8vw, 110px); right: clamp(20px, 5vw, 64px); display: inline-flex; align-items: center; gap: 9px; font: 500 12px var(--mono); letter-spacing: .12em; color: var(--muted); }
     .secno::before { content: ""; width: 11px; height: 11px; border-radius: 3px; background: var(--h); }
     @media (max-width: 700px) { .secno { display: none; } }
@@ -438,10 +451,20 @@ if (fine && !calm) {
   document.addEventListener('pointerleave', () => bg.classList.add('idle'));
 }
 
+document.querySelectorAll('header.hero, section.pad, footer').forEach((el) => { const t = document.createElement('i'); t.className = 'tex'; el.prepend(t); });
 /* Sections: a numbered marker each, and a soft light that follows the pointer inside the section. */
 { const secs = [...document.querySelectorAll('section.pad')], canHover = matchMedia('(hover: hover)').matches;
   secs.forEach((sec, i) => {
     const n = document.createElement('span'); n.className = 'secno'; n.setAttribute('aria-hidden', 'true'); n.textContent = `0${i + 1} / 0${secs.length}`; sec.appendChild(n);
+    // a few tiles stepping in from the section's colour corner (seeded, so the same every visit)
+    const bl = getComputedStyle(sec).getPropertyValue('--wx').trim() === '0%', d = document.createElement('i'); d.className = 'deco' + (bl ? ' bl' : '');
+    for (let c = 0; c < 7; c++) for (let rw = 0; rw < 3; rw++) {
+      const near = 1 - (c / 7 + rw / 3) / 2, x = Math.sin((i + 1) * 91.7 + c * 127.1 + rw * 311.7) * 43758.5453, rn = x - Math.floor(x);
+      if (rn > near * near * .95) continue;
+      const t = document.createElement('b'); t.style.cssText = `${bl ? 'left' : 'right'}:${c * 28 + 1}px;${bl ? 'bottom' : 'top'}:${rw * 28 + 1}px;--c:var(--h${rn < .25 ? '2' : ''});--o:${(.12 + near * .38 * (.5 + rn)).toFixed(3)}`;
+      d.appendChild(t);
+    }
+    sec.appendChild(d);
     if (!canHover) return;
     let r = 0, ev;
     sec.addEventListener('pointermove', (e) => { ev = e; r ||= requestAnimationFrame(() => { r = 0; const b = sec.getBoundingClientRect(); sec.style.setProperty('--sx', (ev.clientX - b.left) + 'px'); sec.style.setProperty('--sy', (ev.clientY - b.top) + 'px'); sec.classList.add('lit'); }); });
