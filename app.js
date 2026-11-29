@@ -280,8 +280,8 @@ function renderTime(d) {
   const mid = new Date(d); mid.setHours(0, 0, 0, 0);
   const pct = (d - mid) / DAY, left = DAY - (d - mid);
   $('#dayBar').style.width = (pct * 100).toFixed(2) + '%';
-  $('#dayPct').textContent = Math.floor(pct * 100) + '%';
-  $('#dayLeft').textContent = `${Math.floor(left / 36e5)}h ${Math.floor((left % 36e5) / 6e4)}m left`;
+  $('#dayPct').textContent = `Day ${Math.floor(pct * 100)}%`;
+  $('#dayLeft').textContent = `${Math.floor(left / 36e5)}h ${Math.floor((left % 36e5) / 6e4)}m to midnight`;
   if (d.getSeconds() === 0 || zonesDirty) {
     zonesDirty = false;
     const localDay = d.toLocaleDateString('en-CA');
