@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Focus time</title>
+  <link rel="icon" type="image/png" href="icon32.png">
+  <style>
+    :root { color-scheme: light dark; --bg: #e8e7e1; --card: #fbfaf7; --ink: #151513; --muted: #86857e; --accent: #ff5b1f; --line: rgba(20,20,15,.1); }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0b0b0a; --card: #151514; --ink: #ecebe6; --muted: #8a8983; --line: rgba(255,255,255,.08); } }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 15px/1.5 "Bahnschrift", "Segoe UI", system-ui, sans-serif; }
+    body { display: grid; place-items: center; padding: 24px; }
+    .box { width: min(460px, 100%); padding: 34px 32px 28px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); text-align: center; box-shadow: 0 30px 80px -40px rgba(0,0,0,.4); }
+    .ring { position: relative; width: 132px; height: 132px; margin: 0 auto 18px; }
+    .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+    .ring circle { fill: none; stroke-width: 7; }
+    .ring .bg { stroke: var(--line); }
+    .ring .fg { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 326.7; transition: stroke-dashoffset 1s linear; }
+    .ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 300 30px/1 "Bahnschrift", system-ui; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    h1 { margin: 0 0 6px; font: 600 22px/1.2 "Bahnschrift", system-ui; letter-spacing: -.01em; }
+    p { margin: 0 0 22px; color: var(--muted); }
+    .site { color: var(--ink); font-weight: 600; }
+    .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    button { height: 38px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: 600 13px "Segoe UI", system-ui; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button:hover { filter: brightness(.95); }
+    small { display: block; margin-top: 18px; color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main class="box">
+    <div class="ring"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" id="fg" cx="60" cy="60" r="52"/></svg><b id="left">--:--</b></div>
+    <h1>Focus time</h1>
+    <p><span class="site" id="site">This site</span> is paused until your focus block ends.</p>
+    <div class="row">
+      <button class="primary" id="back">Back to work</button>
+      <button id="end">End focus block</button>
+    </div>
+    <small>Change the blocked sites in Notchboard → Customize → Tools.</small>
+  </main>
+  <script src="blocked.js"></script>
+</body>
+</html>
