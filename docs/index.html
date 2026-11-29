@@ -56,11 +56,11 @@
     .bg .hot.v { -webkit-mask: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); mask: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); -webkit-mask-composite: source-in; mask-composite: intersect; }
     .bg.idle .hot { opacity: 0; }
     /* The scroll line: one smooth looping stroke that draws itself as you scroll. */
-    #snake { position: absolute; left: 0; top: 0; width: 100%; z-index: 0; pointer-events: none; overflow: visible; }
-    #snake .ghost { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 2 9; stroke-linecap: round; }
-    #snake .ink { fill: none; stroke: url(#snakeGrad); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-    #snake .head { fill: var(--paper); stroke: url(#snakeGrad); stroke-width: 2.6; }
-    @media (max-width: 1320px) { #snake { display: none; } }
+    /* Tiles: grid cells in the side space that fill with colour as you scroll, from the top edge down. */
+    .bg .tiles { -webkit-mask: none; mask: none; }
+    .bg .tiles b { position: absolute; width: 27px; height: 27px; border-radius: 3px; background: var(--c); opacity: 0; transform: scale(.35); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.9,.3,1.2); }
+    .bg .tiles b.on { opacity: var(--o); transform: none; }
+    @media (prefers-reduced-motion: reduce) { .bg .tiles b { transition: none; } }
 
     /* The drafting frame: two hairlines run down the whole page, sections rule across them. */
     .frame { position: relative; z-index: 1; width: min(1180px, calc(100% - 40px)); margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
@@ -249,11 +249,7 @@
       <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   </nav>
 
-  <div class="bg idle" id="bg" aria-hidden="true"><i class="grid"></i><i class="hot h"></i><i class="hot v"></i></div>
-  <svg id="snake" aria-hidden="true"><defs><linearGradient id="snakeGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1000">
-    <stop offset="0" stop-color="#ff5b1f"/><stop offset=".2" stop-color="#ffb02e"/><stop offset=".4" stop-color="#ff5d8f"/><stop offset=".6" stop-color="#8b6cff"/><stop offset=".8" stop-color="#2f9bff"/><stop offset="1" stop-color="#19c3a6"/></linearGradient></defs>
-    <path class="ghost" id="snakeGhost"/><path class="ink" id="snakeInk"/><circle class="head" id="snakeHead" r="6"/></svg>
-
+  <div class="bg idle" id="bg" aria-hidden="true"><i class="grid"></i><i class="tiles" id="tiles"></i><i class="hot h"></i><i class="hot v"></i></div>
   <div class="frame">
     <header class="hero">
       <span class="badge"><b>v3.3</b>Free for Chrome and Edge</span>
@@ -416,66 +412,36 @@ if (fine && !calm) {
   document.addEventListener('pointerleave', () => bg.classList.add('idle'));
 }
 
-/* The scroll line. Waypoints run down the left space, loop, cross under a section rule to the right
-   space, loop again, come back, and finish above the last download button. A Catmull-Rom spline
-   through them keeps every turn smooth. It is drawn as far as you have scrolled. */
-const snake = $('#snake'), ink = $('#snakeInk'), ghost = $('#snakeGhost'), head = $('#snakeHead');
-let sLen = 0, sMap = [];
-function buildSnake() {
-  const W = document.documentElement.clientWidth, H = document.documentElement.scrollHeight, g = Math.max(20, (W - 1180) / 2);
-  snake.setAttribute('height', H); snake.setAttribute('viewBox', `0 0 ${W} ${H}`); snake.style.height = H + 'px';
-  $('#snakeGrad').setAttribute('y2', H);
-  if (W <= 1320) { sLen = 0; return; }
-  const absTop = (el) => { let y = 0; for (; el; el = el.offsetParent) y += el.offsetTop; return y; };   // layout position, ignoring reveal transforms
-  const top = (sel) => absTop($(sel));
-  const xL = g / 2, xR = W - g / 2, a = Math.min(g * .26, 80), r = Math.min(g * .24, 64);
-  const pts = [];
-  const wiggle = (x, y0, y1, dir = 1) => { const n = Math.max(1, Math.round((y1 - y0) / 300)); for (let i = 0; i <= n; i++) pts.push([x + (i % 2 ? a : -a) * dir, y0 + (y1 - y0) * i / n]); };
-  // A loop like a pen stroke: sweep in under the circle, up and over, then cross the incoming line on the way out.
-  const loop = (x, y, dir = 1) => {
-    pts.push([x - r * .9 * dir, y - r * 2]);
-    for (const t of [120, 80, 40, 0, -40, -80, -120, -160, -200]) pts.push([x + r * Math.cos(t * Math.PI / 180) * dir, y + r * Math.sin(t * Math.PI / 180)]);
-    pts.push([x - r * 1.2 * dir, y + r * 2.3]);
-  };
-  const yDock = top('#dock'), yFeat = top('#features'), yTry = top('#try'), yYours = top('#yours'), yInst = top('#install'), yPriv = top('#private'), yFoot = top('footer');
-  const ctaEl = $('footer .btn'), cta = ctaEl.getBoundingClientRect();
-  pts.push([xL + a, 150]);
-  wiggle(xL, 330, yDock - 240);
-  loop(xL, yDock + 60);
-  wiggle(xL, yDock + 360, yFeat - 150);
-  pts.push([xL + a * .6, yFeat - 40], [g + 200, yFeat + 4], [W - g - 200, yFeat - 4], [xR - a * .6, yFeat + 60]);          // cross to the right
-  wiggle(xR, yFeat + 260, yTry + 60, -1);
-  loop(xR, yTry + 330, -1);
-  wiggle(xR, yYours + 160, yInst - 150, -1);
-  pts.push([xR - a * .6, yInst - 40], [W - g - 200, yInst + 4], [g + 200, yInst - 4], [xL + a * .6, yInst + 60]);          // and back to the left
-  wiggle(xL, yInst + 260, yPriv + 160);
-  loop(xL, yPriv + 430);
-  const cy = absTop(ctaEl) + cta.height / 2;                                                                       // slide in under the heading, land on the button
-  pts.push([xL + a * .3, cy - 100], [g + 110, cy + 8], [cta.left - 150, cy - 6], [cta.left - 18, cy]);
-  // Catmull-Rom → cubic Bézier
-  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)], k = 1 / 6;
-    d += ` C${(p1[0] + (p2[0] - p0[0]) * k).toFixed(1)} ${(p1[1] + (p2[1] - p0[1]) * k).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) * k).toFixed(1)} ${(p2[1] - (p3[1] - p1[1]) * k).toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+/* Scroll tiles. A sparse, seeded scatter of grid cells in both side spaces, aligned to the 28px grid.
+   The top rows are lit from the start; the rest fill downwards as you scroll and empty again on the way up. */
+const tilesEl = $('#tiles'); let tiles = [], lit = 0;
+const rnd = (c, r, k) => { const x = Math.sin(c * 127.1 + r * 311.7 + k * 74.7) * 43758.5453; return x - Math.floor(x); };
+function buildTiles() {
+  const W = document.documentElement.clientWidth, H = innerHeight, g = Math.max(20, (W - 1180) / 2), S = 28;
+  const rows = Math.ceil(H / S), cols = Math.ceil(W / S), frag = document.createDocumentFragment();
+  tiles = []; lit = 0;
+  for (let c = 0; c < cols; c++) {
+    const x = c * S, left = x + S <= g, right = x >= W - g;
+    if (!left && !right) continue;
+    const edge = Math.min(1, (left ? x + S : W - x) / g);                 // 0 at the screen edge, 1 beside the page
+    for (let r = 0; r < rows; r++) {
+      if (rnd(c, r, 1) > .07 + edge * .16) continue;
+      const el = document.createElement('b'), hue = Math.min(5, Math.max(0, Math.floor(r / rows * 6 + rnd(c, r, 2) * 1.6 - .8)));
+      el.style.cssText = `left:${x + 1}px;top:${r * S + 1}px;--c:var(--c${hue + 1});--o:${(.1 + rnd(c, r, 3) * .42) * (.35 + edge * .65)}`;
+      frag.appendChild(el); tiles.push([r / rows + (rnd(c, r, 4) - .5) * .1, el]);
+    }
   }
-  ink.setAttribute('d', d); ghost.setAttribute('d', d);
-  sLen = ink.getTotalLength(); ink.style.strokeDasharray = sLen;
-  // length → deepest y reached, so "how far down the page" maps to "how much line"
-  sMap = []; let maxY = 0;
-  for (let i = 0; i <= 500; i++) { const l = sLen * i / 500; maxY = Math.max(maxY, ink.getPointAtLength(l).y); sMap.push([maxY, l]); }
-  drawSnake();
+  tiles.sort((p, q) => p[0] - q[0]); tilesEl.replaceChildren(frag); drawTiles();
 }
-function drawSnake() {
-  if (!sLen) return;
-  const y = calm || scrollY + innerHeight >= document.documentElement.scrollHeight - 6 ? 1e9 : scrollY + innerHeight * .72;
-  let l = 0; for (const [my, ml] of sMap) { if (my > y) break; l = ml; }
-  ink.style.strokeDashoffset = sLen - l;
-  const p = ink.getPointAtLength(l); head.setAttribute('cx', p.x); head.setAttribute('cy', p.y); head.style.opacity = l > 2 && l < sLen - 2 && !calm ? 1 : 0;
+function drawTiles() {
+  const max = document.documentElement.scrollHeight - innerHeight, front = calm || max < 8 ? 9 : .12 + Math.min(1, scrollY / max) * 1.0;
+  while (lit < tiles.length && tiles[lit][0] <= front) tiles[lit++][1].classList.add('on');
+  while (lit > 0 && tiles[lit - 1][0] > front) tiles[--lit][1].classList.remove('on');
 }
 let sraf = 0;
-addEventListener('scroll', () => { sraf ||= requestAnimationFrame(() => { sraf = 0; drawSnake(); }); }, { passive: true });
-let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(buildSnake, 150); });
-addEventListener('load', buildSnake); document.fonts?.ready.then(buildSnake); buildSnake();
+addEventListener('scroll', () => { sraf ||= requestAnimationFrame(() => { sraf = 0; drawTiles(); }); }, { passive: true });
+let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(buildTiles, 150); });
+buildTiles();
 
 /* Dock: the same magnification maths as the extension */
 const ICON = {
