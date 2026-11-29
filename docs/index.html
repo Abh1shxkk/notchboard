@@ -5,17 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Notchboard · Your new tab, finally useful</title>
   <meta name="description" content="A calm one-screen dashboard for your new tab: your tools, tabs, focus timer and to-dos. Free, private, fully customizable. For Chrome and Edge.">
-  <link rel="icon" type="image/png" href="assets/icon32.png">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icon32.png">
+  <link rel="apple-touch-icon" href="assets/icon-512.png">
+  <script>document.documentElement.dataset.theme = localStorage.getItem("nb-site-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
   <meta property="og:title" content="Notchboard: your new tab, finally useful">
   <meta property="og:description" content="Tools, tabs, focus and to-dos on one calm screen. Free and private.">
   <meta property="og:image" content="assets/screenshot-light.png">
+  <meta name="theme-color" content="#14130f">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
     :root {
-      --paper: #faf9f6; --card: #ffffff; --ink: #141412; --ink2: #45443f; --muted: #7c7b74;
-      --line: rgba(20,20,15,.1); --line2: rgba(20,20,15,.18); --field: rgba(20,20,15,.05);
+      --paper: #f7f4ee; --card: #fffdf9; --ink: #17150f; --ink2: #4a473f; --muted: #837f74;
+      --line: rgba(23,21,15,.1); --line2: rgba(23,21,15,.19); --field: rgba(23,21,15,.05);
+      /* the scroll line and the grid glow share these six hues */
+      --c1: #ff5b1f; --c2: #ffb02e; --c3: #ff5d8f; --c4: #8b6cff; --c5: #2f9bff; --c6: #19c3a6;
+      --g: max(20px, calc((100vw - 1180px) / 2));   /* width of the space beside the page frame */
       --accent: #ff5b1f; --accent-ink: #fff;
       --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
       --sans: "Inter", "Segoe UI", system-ui, sans-serif;
@@ -23,10 +30,11 @@
       --spring: cubic-bezier(.3, 1.3, .5, 1); --ease: cubic-bezier(.2, .8, .2, 1);
       color-scheme: light;
     }
-    @media (prefers-color-scheme: dark) {
-      :root { --paper: #0e0e0d; --card: #171716; --ink: #efeee9; --ink2: #bcbbb5; --muted: #85847d;
-        --line: rgba(255,255,255,.09); --line2: rgba(255,255,255,.18); --field: rgba(255,255,255,.06); color-scheme: dark; }
-    }
+    :root[data-theme="dark"] { --paper: #0c0d11; --card: #15171d; --ink: #f1efe8; --ink2: #b9b7b0; --muted: #807f7b;
+      --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.17); --field: rgba(255,255,255,.06); color-scheme: dark; }
+    /* Theme switch "splash": the new theme spreads out from the button as a growing circle (see JS). */
+    ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+    ::view-transition-new(root) { z-index: 2; } ::view-transition-old(root) { z-index: 1; }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; scroll-padding-top: 90px; }
     body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
@@ -35,8 +43,27 @@
     ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 
+    /* Background canvas. A fine ladder grid lives only in the space beside the frame and fades out
+       toward the window edges. Near the pointer the same grid lights up in colour. */
+    .bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; --mx: -999px; --my: -999px; }
+    .bg i { position: absolute; inset: 0; }
+    .bg .grid { background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 28px);
+      -webkit-mask: var(--sides); mask: var(--sides); }
+    .bg { --sides: linear-gradient(90deg, transparent 0, #000 var(--g), transparent var(--g), transparent calc(100% - var(--g)), #000 calc(100% - var(--g)), transparent 100%);
+      --spot: radial-gradient(240px circle at var(--mx) var(--my), #000 0, transparent 72%); }
+    .bg .hot { background: linear-gradient(115deg, var(--c1), var(--c2) 22%, var(--c3) 42%, var(--c4) 62%, var(--c5) 80%, var(--c6)); opacity: .9; transition: opacity .5s; }
+    .bg .hot.h { -webkit-mask: repeating-linear-gradient(0deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); mask: repeating-linear-gradient(0deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); -webkit-mask-composite: source-in; mask-composite: intersect; }
+    .bg .hot.v { -webkit-mask: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); mask: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); -webkit-mask-composite: source-in; mask-composite: intersect; }
+    .bg.idle .hot { opacity: 0; }
+    /* The scroll line: one smooth looping stroke that draws itself as you scroll. */
+    #snake { position: absolute; left: 0; top: 0; width: 100%; z-index: 0; pointer-events: none; overflow: visible; }
+    #snake .ghost { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 2 9; stroke-linecap: round; }
+    #snake .ink { fill: none; stroke: url(#snakeGrad); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    #snake .head { fill: var(--paper); stroke: url(#snakeGrad); stroke-width: 2.6; }
+    @media (max-width: 1320px) { #snake { display: none; } }
+
     /* The drafting frame: two hairlines run down the whole page, sections rule across them. */
-    .frame { position: relative; width: min(1180px, calc(100% - 40px)); margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+    .frame { position: relative; z-index: 1; width: min(1180px, calc(100% - 40px)); margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
     section, header.hero, footer { position: relative; border-top: 1px solid var(--line); }
     header.hero { border-top: 0; }
     /* little + marks where rules cross the frame */
@@ -63,6 +90,10 @@
     .notch .get:hover { transform: scale(1.05); background: #fff; }
     .notch .get svg { transition: transform .3s var(--spring); } .notch .get:hover svg { transform: translateY(2px); }
     .notch.compact:not(:hover):not(:focus-within) .links { max-width: 0; opacity: 0; }
+    .notch .theme { display: grid; place-items: center; width: 34px; height: 34px; margin-right: 4px; border: 0; border-radius: 50%; background: rgba(255,255,255,.1); color: #f3f2ee; transition: background .2s, transform .5s var(--spring); }
+    .notch .theme:hover { background: rgba(255,255,255,.2); transform: rotate(40deg) scale(1.08); }
+    .notch .theme .sun, :root[data-theme="dark"] .notch .theme .moon { display: none; }
+    :root[data-theme="dark"] .notch .theme .sun { display: block; }
 
     /* ---------- Hero ---------- */
     header.hero { text-align: center; padding: 150px clamp(20px, 5vw, 64px) 0; }
@@ -87,23 +118,18 @@
     .facts { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 26px; margin: 30px 0 0; padding: 0; list-style: none; font: 500 12.5px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
     .facts b { color: var(--ink); font-weight: 500; }
 
-    /* product frame */
-    .stage { position: relative; margin: 64px auto 0; padding: 0 0 clamp(40px, 6vw, 80px); perspective: 1600px; }
-    .shot { position: relative; border-radius: 22px; padding: 10px; border: 1px solid var(--line2); background: var(--card); box-shadow: 0 60px 120px -50px rgba(0,0,0,.45); transform-style: preserve-3d; transition: transform .5s var(--ease); will-change: transform; }
-    .shot .view { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 1280 / 800; background: var(--field); }
-    .shot img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity .6s var(--ease), transform .9s var(--ease); }
-    .shot img.dark { opacity: 0; transform: scale(1.03); }
-    .shot.is-dark img.dark { opacity: 1; transform: none; }
-    .shot.is-dark img.light { opacity: 0; }
-    .mode { position: absolute; top: 26px; right: 26px; z-index: 3; display: flex; padding: 3px; border-radius: 999px; background: rgba(14,14,13,.78); backdrop-filter: blur(10px); }
-    .mode button { position: relative; z-index: 1; height: 28px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: rgba(255,255,255,.65); font-size: 12.5px; font-weight: 600; transition: color .2s; }
-    .mode button[aria-pressed="true"] { color: #0e0e0d; }
-    .mode i { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: #f3f2ee; transition: transform .45s var(--spring); }
-    .shot.is-dark .mode i { transform: translateX(100%); }
-    .float { position: absolute; z-index: 4; display: flex; align-items: center; gap: 9px; padding: 9px 14px 9px 10px; border-radius: 14px; background: var(--card); border: 1px solid var(--line2); box-shadow: 0 20px 40px -20px rgba(0,0,0,.35); font-size: 13.5px; font-weight: 600; text-align: left; will-change: transform; }
-    .float small { display: block; font: 400 11.5px var(--mono); color: var(--muted); }
-    .float .ic { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
-    .float.f1 { left: -22px; top: 22%; } .float.f2 { right: -26px; bottom: 26%; }
+    /* product frame: a plain browser window. It shows the light or dark board to match this page. */
+    .stage { position: relative; margin: 64px auto 0; padding: 0 0 clamp(40px, 6vw, 80px); perspective: 1800px; }
+    .shot { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid var(--line2); background: var(--card); box-shadow: 0 1px 0 var(--line), 0 50px 100px -60px rgba(0,0,0,.5); transition: transform .6s var(--ease); will-change: transform; }
+    .shot .chrome { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--line); text-align: left; }
+    .shot .dots { display: flex; gap: 6px; } .shot .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line2); }
+    .shot .tabt { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px; border-radius: 8px; background: var(--field); font-size: 12.5px; color: var(--ink2); }
+    .shot .tabt img { position: static; width: 14px; height: 14px; border-radius: 3px; }
+    .shot .view { position: relative; aspect-ratio: 1280 / 800; background: var(--field); }
+    .shot .view img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .shot .view img.dark, :root[data-theme="dark"] .shot .view img.light { visibility: hidden; }
+    :root[data-theme="dark"] .shot .view img.dark { visibility: visible; }
+    .cap { margin: 16px 0 0; font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 
     /* ---------- Dock ---------- */
     .dockrow { display: grid; grid-template-columns: 1fr 1.25fr; gap: 30px; align-items: center; }
@@ -136,7 +162,7 @@
     /* ---------- Try it: to-do parser ---------- */
     .try { display: grid; grid-template-columns: 1fr 1.1fr; gap: clamp(24px, 5vw, 70px); align-items: center; }
     .todo { border-radius: 22px; padding: 22px; border: 1px solid var(--line2); background: color-mix(in srgb, #f5ecc7 55%, var(--card)); }
-    @media (prefers-color-scheme: dark) { .todo { background: color-mix(in srgb, #3a3413 40%, var(--card)); } }
+    :root[data-theme="dark"] .todo { background: color-mix(in srgb, #3a3413 40%, var(--card)); }
     .todo label { font: 500 11.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
     .todo input { width: 100%; height: 50px; margin-top: 8px; padding: 0 16px; border-radius: 13px; border: 1px solid var(--line2); background: var(--card); color: var(--ink); font: 16px var(--sans); outline: 0; transition: border-color .2s, box-shadow .2s; }
     .todo input:focus { border-color: var(--ink); box-shadow: 0 0 0 4px var(--field); }
@@ -196,7 +222,6 @@
       .f { opacity: 1; padding-left: 0; } .f::before { display: none; }
       .f img { display: block; width: 100%; height: auto; margin-top: 16px; border-radius: 14px; border: 1px solid var(--line); }
       .steps { grid-template-columns: 1fr 1fr; } .step:nth-child(3) { border-left: 0; } .step:nth-child(n+3) { border-top: 1px solid var(--line); }
-      .float { display: none; }
     }
     @media (max-width: 560px) {
       .frame { width: calc(100% - 20px); }
@@ -204,7 +229,6 @@
       .steps { grid-template-columns: 1fr; } .step + .step { border-left: 0; border-top: 1px solid var(--line); }
       .zeros { grid-template-columns: 1fr; } .zeros div + div { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 18px; margin-top: 10px; }
       .dock { gap: 5px; height: 62px; padding: 0 8px 8px; } .dock span { --s: 36px !important; }
-      .mode { top: 18px; right: 18px; }
       header.hero { padding-top: 120px; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -217,9 +241,18 @@
   <nav class="notch" id="notch" aria-label="Main">
     <i class="dot" aria-hidden="true"></i><span class="name">Notchboard</span>
     <span class="links"><a href="#features">Features</a><a href="#try">Try it</a><a href="#install">Install</a><a href="https://github.com/Abh1shxkk/notchboard">GitHub</a></span>
+    <button class="theme" id="themeBtn" aria-label="Switch between light and dark" title="Light / dark">
+      <svg class="moon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="currentColor"/></svg>
+      <svg class="sun" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
     <a class="get" href="notchboard.zip" download>Download
       <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   </nav>
+
+  <div class="bg idle" id="bg" aria-hidden="true"><i class="grid"></i><i class="hot h"></i><i class="hot v"></i></div>
+  <svg id="snake" aria-hidden="true"><defs><linearGradient id="snakeGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1000">
+    <stop offset="0" stop-color="#ff5b1f"/><stop offset=".2" stop-color="#ffb02e"/><stop offset=".4" stop-color="#ff5d8f"/><stop offset=".6" stop-color="#8b6cff"/><stop offset=".8" stop-color="#2f9bff"/><stop offset="1" stop-color="#19c3a6"/></linearGradient></defs>
+    <path class="ghost" id="snakeGhost"/><path class="ink" id="snakeInk"/><circle class="head" id="snakeHead" r="6"/></svg>
 
   <div class="frame">
     <header class="hero">
@@ -234,14 +267,13 @@
 
       <div class="stage">
         <div class="shot" id="shot">
-          <div class="mode" role="group" aria-label="Preview theme"><i aria-hidden="true"></i><button aria-pressed="true" data-m="light">Light</button><button aria-pressed="false" data-m="dark">Dark</button></div>
+          <div class="chrome" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span><span class="tabt"><img src="assets/icon32.png" alt="">New Tab</span></div>
           <div class="view">
             <img class="light" src="assets/screenshot-light.png" width="1280" height="800" alt="Notchboard new tab in light mode: greeting and search, focus timer, clock, open tabs, to-dos and a dock of tools">
             <img class="dark" src="assets/screenshot-dark.png" width="1280" height="800" alt="The same Notchboard new tab in dark mode">
           </div>
-          <div class="float f1" data-depth="18" aria-hidden="true"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9v4.5l2.5 1.5M9.5 2.5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span>Focus · 24:57<small>7 sites blocked</small></span></div>
-          <div class="float f2" data-depth="-14" aria-hidden="true"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span>3 tabs asleep<small>memory freed</small></span></div>
         </div>
+        <p class="cap">The real board, with demo data. It follows the light / dark switch in the notch.</p>
       </div>
     </header>
 
@@ -353,21 +385,97 @@ if (fine && !calm) $$('.magnet').forEach((b) => {
   b.addEventListener('pointerleave', () => (b.style.transform = ''));
 });
 
-/* Hero: light/dark preview + gentle tilt with parallax chips */
+/* Light / dark with a splash: the new theme grows out of the point you clicked. */
+const root = document.documentElement;
+function splash(change, x = innerWidth / 2, y = 0) {
+  if (!document.startViewTransition || calm) return change();
+  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(change).ready.then(() => root.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+    { duration: 700, easing: 'cubic-bezier(.45, 0, .2, 1)', pseudoElement: '::view-transition-new(root)' }));
+}
+$('#themeBtn').addEventListener('click', (e) => {
+  const next = root.dataset.theme === 'dark' ? 'light' : 'dark', r = e.currentTarget.getBoundingClientRect();
+  splash(() => { root.dataset.theme = next; localStorage.setItem('nb-site-theme', next); }, r.left + r.width / 2, r.top + r.height / 2);
+});
+
+/* Hero window: a very small tilt toward the pointer */
 const shot = $('#shot');
-$$('.mode button').forEach((b) => b.addEventListener('click', () => {
-  shot.classList.toggle('is-dark', b.dataset.m === 'dark');
-  $$('.mode button').forEach((x) => x.setAttribute('aria-pressed', x === b));
-}));
 if (fine && !calm) {
   const stage = $('.stage');
-  stage.addEventListener('pointermove', (e) => {
-    const r = shot.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-    shot.style.transform = `rotateY(${x * 4}deg) rotateX(${-y * 4}deg)`;
-    $$('.float', shot).forEach((f) => (f.style.transform = `translate3d(${x * f.dataset.depth}px, ${y * f.dataset.depth}px, 40px)`));
-  });
-  stage.addEventListener('pointerleave', () => { shot.style.transform = ''; $$('.float', shot).forEach((f) => (f.style.transform = '')); });
+  stage.addEventListener('pointermove', (e) => { const r = shot.getBoundingClientRect(); shot.style.transform = `rotateY(${((e.clientX - r.left) / r.width - .5) * 2.4}deg) rotateX(${-((e.clientY - r.top) / r.height - .5) * 2.4}deg)`; });
+  stage.addEventListener('pointerleave', () => (shot.style.transform = ''));
 }
+
+/* Background: the grid beside the page lights up in colour around the pointer */
+const bg = $('#bg');
+if (fine && !calm) {
+  let px = 0, py = 0, praf = 0, idleT;
+  addEventListener('pointermove', (e) => { px = e.clientX; py = e.clientY; bg.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => bg.classList.add('idle'), 2200);
+    praf ||= requestAnimationFrame(() => { praf = 0; bg.style.setProperty('--mx', px + 'px'); bg.style.setProperty('--my', py + 'px'); }); }, { passive: true });
+  document.addEventListener('pointerleave', () => bg.classList.add('idle'));
+}
+
+/* The scroll line. Waypoints run down the left space, loop, cross under a section rule to the right
+   space, loop again, come back, and finish above the last download button. A Catmull-Rom spline
+   through them keeps every turn smooth. It is drawn as far as you have scrolled. */
+const snake = $('#snake'), ink = $('#snakeInk'), ghost = $('#snakeGhost'), head = $('#snakeHead');
+let sLen = 0, sMap = [];
+function buildSnake() {
+  const W = document.documentElement.clientWidth, H = document.documentElement.scrollHeight, g = Math.max(20, (W - 1180) / 2);
+  snake.setAttribute('height', H); snake.setAttribute('viewBox', `0 0 ${W} ${H}`); snake.style.height = H + 'px';
+  $('#snakeGrad').setAttribute('y2', H);
+  if (W <= 1320) { sLen = 0; return; }
+  const absTop = (el) => { let y = 0; for (; el; el = el.offsetParent) y += el.offsetTop; return y; };   // layout position, ignoring reveal transforms
+  const top = (sel) => absTop($(sel));
+  const xL = g / 2, xR = W - g / 2, a = Math.min(g * .26, 80), r = Math.min(g * .24, 64);
+  const pts = [];
+  const wiggle = (x, y0, y1, dir = 1) => { const n = Math.max(1, Math.round((y1 - y0) / 300)); for (let i = 0; i <= n; i++) pts.push([x + (i % 2 ? a : -a) * dir, y0 + (y1 - y0) * i / n]); };
+  // A loop like a pen stroke: sweep in under the circle, up and over, then cross the incoming line on the way out.
+  const loop = (x, y, dir = 1) => {
+    pts.push([x - r * .9 * dir, y - r * 2]);
+    for (const t of [120, 80, 40, 0, -40, -80, -120, -160, -200]) pts.push([x + r * Math.cos(t * Math.PI / 180) * dir, y + r * Math.sin(t * Math.PI / 180)]);
+    pts.push([x - r * 1.2 * dir, y + r * 2.3]);
+  };
+  const yDock = top('#dock'), yFeat = top('#features'), yTry = top('#try'), yYours = top('#yours'), yInst = top('#install'), yPriv = top('#private'), yFoot = top('footer');
+  const ctaEl = $('footer .btn'), cta = ctaEl.getBoundingClientRect();
+  pts.push([xL + a, 150]);
+  wiggle(xL, 330, yDock - 240);
+  loop(xL, yDock + 60);
+  wiggle(xL, yDock + 360, yFeat - 150);
+  pts.push([xL + a * .6, yFeat - 40], [g + 200, yFeat + 4], [W - g - 200, yFeat - 4], [xR - a * .6, yFeat + 60]);          // cross to the right
+  wiggle(xR, yFeat + 260, yTry + 60, -1);
+  loop(xR, yTry + 330, -1);
+  wiggle(xR, yYours + 160, yInst - 150, -1);
+  pts.push([xR - a * .6, yInst - 40], [W - g - 200, yInst + 4], [g + 200, yInst - 4], [xL + a * .6, yInst + 60]);          // and back to the left
+  wiggle(xL, yInst + 260, yPriv + 160);
+  loop(xL, yPriv + 430);
+  const cy = absTop(ctaEl) + cta.height / 2;                                                                       // slide in under the heading, land on the button
+  pts.push([xL + a * .3, cy - 100], [g + 110, cy + 8], [cta.left - 150, cy - 6], [cta.left - 18, cy]);
+  // Catmull-Rom → cubic Bézier
+  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)], k = 1 / 6;
+    d += ` C${(p1[0] + (p2[0] - p0[0]) * k).toFixed(1)} ${(p1[1] + (p2[1] - p0[1]) * k).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) * k).toFixed(1)} ${(p2[1] - (p3[1] - p1[1]) * k).toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+  }
+  ink.setAttribute('d', d); ghost.setAttribute('d', d);
+  sLen = ink.getTotalLength(); ink.style.strokeDasharray = sLen;
+  // length → deepest y reached, so "how far down the page" maps to "how much line"
+  sMap = []; let maxY = 0;
+  for (let i = 0; i <= 500; i++) { const l = sLen * i / 500; maxY = Math.max(maxY, ink.getPointAtLength(l).y); sMap.push([maxY, l]); }
+  drawSnake();
+}
+function drawSnake() {
+  if (!sLen) return;
+  const y = calm || scrollY + innerHeight >= document.documentElement.scrollHeight - 6 ? 1e9 : scrollY + innerHeight * .72;
+  let l = 0; for (const [my, ml] of sMap) { if (my > y) break; l = ml; }
+  ink.style.strokeDashoffset = sLen - l;
+  const p = ink.getPointAtLength(l); head.setAttribute('cx', p.x); head.setAttribute('cy', p.y); head.style.opacity = l > 2 && l < sLen - 2 && !calm ? 1 : 0;
+}
+let sraf = 0;
+addEventListener('scroll', () => { sraf ||= requestAnimationFrame(() => { sraf = 0; drawSnake(); }); }, { passive: true });
+let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(buildSnake, 150); });
+addEventListener('load', buildSnake); document.fonts?.ready.then(buildSnake); buildSnake();
 
 /* Dock: the same magnification maths as the extension */
 const ICON = {
@@ -435,7 +543,7 @@ const PALS = [['Ember', '#ff5b1f'], ['Ocean', '#2f6bff'], ['Forest', '#23945a'],
 $('#sws').innerHTML = PALS.map(([n, c], i) => `<button class="sw" style="--c:${c}" data-c="${c}" aria-pressed="${i === 0}" aria-label="${n} palette" title="${n}"></button>`).join('');
 $('#sws').addEventListener('click', (e) => { const b = e.target.closest('.sw'); if (!b) return;
   const go = () => { document.documentElement.style.setProperty('--accent', b.dataset.c); $$('.sw').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
-  document.startViewTransition && !calm ? document.startViewTransition(go) : go(); });
+  const r = b.getBoundingClientRect(); splash(go, r.left + r.width / 2, r.top + r.height / 2); });
 
 /* Clock in words (one of the extension's four clock styles) */
 const NUM = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'quarter', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
