@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Notchboard · Your new tab, finally useful</title>
   <meta name="description" content="A calm one-screen dashboard for your new tab: your tools, tabs, focus timer and to-dos. Free, private, fully customizable. For Chrome and Edge.">
+  <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icon32.png">
   <link rel="apple-touch-icon" href="assets/icon-512.png">
@@ -109,10 +110,11 @@
     .lede { max-width: 520px; margin: 16px 0 0; color: var(--ink2); font-size: 17px; }
 
     /* ---------- Notch navigation: the product's notch is the nav ---------- */
-    .notch { position: fixed; top: 14px; left: 50%; z-index: 50; translate: -50% 0; display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 6px 0 16px;
+    .notch { position: fixed; top: 14px; left: 50%; z-index: 50; translate: -50% 0; display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 6px 0 11px;
       border-radius: 23px; background: #0e0e0d; color: #f3f2ee; box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 16px 40px -18px rgba(0,0,0,.6); white-space: nowrap; }
-    .notch .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; animation: blink 1.8s steps(2) infinite; }
-    @keyframes blink { 50% { opacity: .35; } }
+    .notch .logo { width: 24px; height: 24px; border-radius: 6px; margin-right: 8px; }
+    .heroicon { display: block; width: 76px; height: 76px; margin: 0 auto 22px; border-radius: 19px; box-shadow: 0 18px 36px -16px rgba(0,0,0,.45); }
+    .foot .brand { display: inline-flex; align-items: center; gap: 9px; } .foot .brand img { width: 20px; height: 20px; border-radius: 5px; }
     .notch .name { font-weight: 600; font-size: 14px; margin-right: 6px; }
     .notch .links { display: flex; overflow: hidden; max-width: 340px; opacity: 1; transition: max-width .55s var(--spring), opacity .25s; }
     .notch .links a { padding: 6px 11px; border-radius: 12px; font-size: 13.5px; color: rgba(243,242,238,.72); transition: color .15s, background .15s; }
@@ -277,7 +279,7 @@
 </head>
 <body>
   <nav class="notch" id="notch" aria-label="Main">
-    <i class="dot" aria-hidden="true"></i><span class="name">Notchboard</span>
+    <img class="logo" src="assets/icon.svg" width="24" height="24" alt=""><span class="name">Notchboard</span>
     <span class="links"><a href="#features">Features</a><a href="#try">Try it</a><a href="#install">Install</a><a href="https://github.com/Abh1shxkk/notchboard">GitHub</a></span>
     <button class="theme" id="themeBtn" aria-label="Switch between light and dark" title="Light / dark">
       <svg class="moon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="currentColor"/></svg>
@@ -291,6 +293,7 @@
   <div class="bgpage" aria-hidden="true"><i class="grid"></i><i class="tiles" id="tiles"></i></div>
   <div class="frame">
     <header class="hero">
+      <img class="heroicon" src="assets/icon-512.png" width="76" height="76" alt="Notchboard icon">
       <span class="badge"><b>v3.3</b>Free for Chrome and Edge</span>
       <h1 aria-label="Your new tab, finally useful."><span class="w" style="--i:0">Your</span> <span class="w" style="--i:1">new</span> <span class="w" style="--i:2">tab,</span><br><em><span class="w" style="--i:3">finally</span> <span class="w" style="--i:4">useful.</span></em></h1>
       <p class="sub">Your tools, tabs, focus timer and to-dos on one calm screen. Private by design, and yours to customize.</p>
@@ -397,7 +400,7 @@
         <h2>Open a <em>better</em> tab.</h2>
         <div class="cta"><a class="btn primary magnet" href="notchboard.zip" download>Download Notchboard <span class="arr"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v13m0 0-5-5m5 5 5-5M6 21h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></div>
       </div>
-      <div class="foot"><span>Notchboard 3.3 · Free</span><span>Code on <a href="https://github.com/Abh1shxkk/notchboard">GitHub</a> · Made by <a href="https://github.com/Abh1shxkk">Abh1shxkk</a></span></div>
+      <div class="foot"><span class="brand"><img src="assets/icon32.png" width="20" height="20" alt="">Notchboard 3.3 · Free</span><span>Code on <a href="https://github.com/Abh1shxkk/notchboard">GitHub</a> · Made by <a href="https://github.com/Abh1shxkk">Abh1shxkk</a></span></div>
     </footer>
   </div>
 
