@@ -95,7 +95,9 @@
     const order = [...new Set(g.flat())].filter((n) => n !== '.' && n !== 'hero');
     const rows = ['"hero hero"'];
     for (let i = 0; i < order.length; i += 2) rows.push(`"${order[i]} ${order[i + 1] || order[i]}"`);
-    return { wide, narrow: rows.join(' ') };
+    // Phones: one column, same order.
+    const phone = ['"hero"', ...order.map((n) => `"${n}"`)].join(' ');
+    return { wide, narrow: rows.join(' '), phone };
   }
 
   /* ---------- Apply to the page ---------- */
@@ -115,6 +117,7 @@
     const a = areas(p.layout);
     root.style.setProperty('--areas-wide', a.wide);
     root.style.setProperty('--areas-narrow', a.narrow);
+    root.style.setProperty('--areas-phone', a.phone);
     d.hide = (p.layout.hidden || []).join(' ');
   }
   applyMode(); apply();

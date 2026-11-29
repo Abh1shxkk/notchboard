@@ -47,7 +47,7 @@
       <div class="c-row col"><div class="c-lab">Background</div>
         <div class="bgs">${BGS.map(([id, name, d]) => `<button type="button" class="bg-opt ${p.bg === id ? 'on' : ''}" data-bg="${id}"><b>${name}</b><small>${d}</small></button>`).join('')}</div>
         <div class="wall ${p.bg === 'image' ? '' : 'off'}">
-          <label class="btn sm">Upload image<input type="file" accept="image/*" id="czWall" hidden></label>
+          <button type="button" class="btn sm" data-pick="czWall">Upload image</button><input type="file" accept="image/*" id="czWall" hidden>
           ${Prefs.wallpaper.get() ? '<button type="button" class="btn sm" id="czWallX">Remove</button>' : '<span class="muted">JPG or PNG, any size</span>'}
           <label class="dim">Dim <input type="range" min="0" max="0.7" step="0.05" value="${p.dim}" id="czDim"></label>
         </div></div>
@@ -100,7 +100,7 @@
       <div class="c-row col"><div class="c-lab">Screen time<small>Counts time on each site while its tab is the one you’re looking at. Stays on this computer; kept for 14 days.</small></div>
         <div class="tool-row"><label class="tog"><input type="checkbox" id="czScreenOn" ${p.screen.on ? 'checked' : ''}><i></i></label><span>Track screen time</span><button type="button" class="btn sm" id="czScreenClear">Clear history</button></div></div>
       <div class="c-row col"><div class="c-lab">Backup<small>Everything in one file: settings, dock, tasks, dates, notes, workspaces and reading list. Use it to move to a new PC.</small></div>
-        <div class="tool-row"><button type="button" class="btn sm primary" id="czExport">Export backup</button><label class="btn sm">Import backup<input type="file" accept=".json,application/json" id="czImport" hidden></label></div>
+        <div class="tool-row"><button type="button" class="btn sm primary" id="czExport">Export backup</button><button type="button" class="btn sm" data-pick="czImport">Import backup</button><input type="file" accept=".json,application/json" id="czImport" hidden></div>
         <div class="import-confirm" id="czImportConfirm" hidden></div></div>
       ${row('Tour', '<button type="button" class="btn sm" id="czTour">Show me around</button>', 'The 1-minute walkthrough from the first run')}`;
     $$('.c-seg, .cz-tabs', panel).forEach(segInd);
@@ -134,6 +134,7 @@
     const ck = hit('[data-clock]'); if (ck) { Prefs.set({ clock: ck.dataset.clock }); render(); return; }
     if (hit('#czQAdd')) { Prefs.set({ quick: [...Prefs.get().quick, { name: '', url: '' }] }); render(); $$('[data-qu]', panel).pop()?.focus(); return; }
     const qx = hit('[data-qx]'); if (qx) { const q = [...Prefs.get().quick]; q.splice(+qx.dataset.qx, 1); Prefs.set({ quick: q }); render(); return; }
+    const pick = hit('[data-pick]'); if (pick) { $('#' + pick.dataset.pick).click(); return; }
     if (hit('#czWxOff')) { Prefs.set({ weather: { ...Prefs.get().weather, city: '', lat: null, lon: null } }); render(); return; }
     if (hit('#czScreenClear')) { await store.set({ screen: {} }); toast('Screen time history cleared'); return; }
     if (hit('#czTour')) { close(); setTimeout(() => window.Tour?.start(), 280); return; }

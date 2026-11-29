@@ -543,7 +543,7 @@ const BASE = 46, MAXS = 74, RANGE = 150;
 // and each update resizes icons and re-blurs the glass dock. Read every rect first, then write.
 let dockX = null, dockRaf = 0;
 $('#dock').addEventListener('mousemove', (e) => {
-  if (S.editing || REDUCED) return;
+  if (S.editing || REDUCED || innerWidth < 1100) return;   // small screens: the dock scrolls instead
   dockX = e.clientX;
   dockRaf ||= requestAnimationFrame(() => {
     dockRaf = 0; if (dockX === null) return;

@@ -161,7 +161,7 @@ svg.defs { position: absolute; width: 0; height: 0; }
 @media (max-width: 1100px) {
   body { overflow: auto; }
   .app { height: auto; }
-  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: 260px;
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none;
     grid-template-areas: var(--areas-narrow, "hero hero" "focus time" "tabs today" "tabs todo" "freq week" "ws notes"); }
 }
 :root[data-hide~="focus"] .board > [data-card="focus"], :root[data-hide~="time"] .board > [data-card="time"],
@@ -256,7 +256,7 @@ svg.defs { position: absolute; width: 0; height: 0; }
 
 /* ---------- Buttons with noise ---------- */
 .btn {
-  position: relative; overflow: hidden; isolation: isolate; height: 32px; padding: 0 14px; border-radius: 9px;
+  position: relative; overflow: hidden; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; line-height: 1; height: 32px; padding: 0 14px; border-radius: 9px;
   border: 1px solid var(--line-2); background: transparent; font-size: 12.5px; font-weight: 600; white-space: nowrap;
   transition: transform .2s var(--spring), background .15s;
 }
@@ -299,7 +299,7 @@ svg.defs { position: absolute; width: 0; height: 0; }
 .who:hover .who-copy, .who-copy:focus-visible { opacity: 1; }
 .who-copy:hover { background: var(--field); color: var(--ink); }
 .who-copy.done { opacity: 1; color: var(--good); }
-h1 { margin: 0; font: 300 clamp(38px, 3.6vw, 62px)/.95 var(--display); letter-spacing: -.03em; white-space: nowrap; font-variation-settings: "wdth" 100; }
+h1 { margin: 0; font: 300 clamp(36px, min(3.6vw, 6.6vh), 62px)/.95 var(--display); letter-spacing: -.03em; white-space: nowrap; font-variation-settings: "wdth" 100; }
 .name { color: var(--accent); font-weight: 600; font-stretch: 75%; font-variation-settings: "wdth" 75; letter-spacing: -.01em; text-transform: uppercase; outline: none; border-radius: 4px; display: inline-block; }
 .name:focus { box-shadow: 0 0 0 2px var(--line-2); }
 .summary { display: flex; gap: 14px; margin: 14px 0 0; font: 500 11.5px var(--mono); color: var(--muted); flex-wrap: wrap; }
@@ -883,7 +883,6 @@ textarea::placeholder { color: var(--muted); }
 .wall { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; }
 .wall.off { display: none; }
 .wall label.btn, .cz label.btn { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; cursor: pointer; }
-.cz .btn { line-height: 1; }
 .wall .dim { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); }
 .wall input[type="range"] { width: 110px; accent-color: var(--accent); }
 /* layout templates */
@@ -950,9 +949,14 @@ textarea::placeholder { color: var(--muted); }
 @container (max-width: 400px) {
   [data-card="tabs"] .card-h { padding-left: 12px; gap: 4px; }
   [data-card="tabs"] .card-h .idx { display: none; }
-  [data-card="tabs"] .seg button { padding: 0 5px; }
-  [data-card="tabs"] .tb-ico { width: 22px; }
-  #closeDupesBtn { padding: 0 6px; }
+  [data-card="tabs"] .seg button { padding: 0 5px; font-size: 10px; }
+  [data-card="tabs"] .card-h .tools-r { gap: 0; }
+  [data-card="tabs"] .tb-ico { width: 21px; }
+  [data-card="tabs"] .card-h h2 { letter-spacing: .06em; }
+  #closeDupesBtn { padding: 0 6px; font-size: 10.5px; }
+}
+@container (max-width: 370px) {
+  [data-card="tabs"] .card-h h2 { display: none; }   /* Open / Later / Closed already names the card */
 }
 [data-card="tabs"] .card-h .tools-r { gap: 2px; }
 #closeDupesBtn { padding: 0 8px; }
@@ -1038,9 +1042,9 @@ textarea::placeholder { color: var(--muted); }
 
 /* Hero quote + weather */
 .quote {
-  flex: none; align-self: flex-start; max-width: 100%; margin: 12px 0 0; padding: 7px 14px 7px 12px;
+  flex: none; align-self: flex-start; max-width: 100%; margin: 10px 0 0; padding: 4px 12px 4px 10px;
   border-left: 2.5px solid var(--accent); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--accent) 8%, transparent);
-  font: italic 400 13.5px/1.4 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  font: italic 400 13px/1.4 var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
   transition: background .2s;
 }
 .quote:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -1072,3 +1076,66 @@ textarea::placeholder { color: var(--muted); }
 .tour-row { display: flex; align-items: center; gap: 6px; }
 .tour-row span { flex: 1; }
 .c-row > .btn { justify-self: start; }
+
+/* =========================================================
+   Responsive: tablets / half-screen windows (< 1100px) and phones / narrow windows (< 700px).
+   Above 1100px the bento board is scaled to fit by fit.js instead.
+   ========================================================= */
+@media (max-width: 1100px) {
+  .app { padding: 0 14px var(--dock-space); }
+  /* Cards size to their content; lists that can get long get a fixed height and scroll inside. */
+  .board { grid-auto-rows: auto; }
+  .board > .card { min-height: 220px; }
+  .board > [data-card="hero"] { min-height: 0; }
+  .board > [data-card="tabs"], .board > [data-card="freq"], .board > [data-card="todo"], .board > [data-card="notes"] { height: 360px; }
+  .board > [data-card="ws"] { min-height: 150px; }
+  .board > [data-card="focus"] .card-b, .board > [data-card="time"] .card-b { overflow: visible; }
+  .ring-wrap { height: 132px; }
+  .today-stats { grid-template-rows: auto auto auto; align-content: start; height: auto; }
+  .spark { height: 64px; }
+  .kbar span { display: none; }
+  .kbar { white-space: nowrap; padding: 0 8px; }
+  /* Dock: never wider than the window; scroll sideways if there are many tools. */
+  .dock-wrap { padding: 0 8px; }
+  .dock { max-width: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; }
+  .dock-item { scroll-snap-align: start; }
+}
+@media (max-width: 700px) {
+  :root { --gap: 10px; --dock-space: 82px; }
+  .app { padding: 0 10px var(--dock-space); }
+  .board { grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: var(--areas-phone, "hero" "focus" "time" "tabs" "today" "todo" "freq" "week" "ws" "notes"); }
+  .board > [data-card="tabs"], .board > [data-card="todo"], .board > [data-card="notes"] { height: 380px; }
+  .board > [data-card="freq"] { height: 330px; }
+  /* Top bar: brief on the left, buttons on the right; the palette is still in the dock and on Ctrl+K. */
+  .bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .bar-left, #paletteBtn { display: none; }
+  .notch-wrap { width: min(220px, 100%); }
+  .notch { --w: min(220px, calc(100vw - 150px)); left: 0; translate: none; }
+  .notch[data-open="true"] { --w: calc(100vw - 20px); }
+  /* Greeting card */
+  .hero-b { padding: 18px 16px 16px; }
+  .hero-top { flex-wrap: wrap; gap: 12px; }
+  h1, :root h1 { font-size: clamp(30px, 9vw, 42px); }
+  .hero-top h1 .name { white-space: normal; }
+  .quick { flex-direction: row; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .quick .qa { height: 28px; }
+  .summary { gap: 6px; }
+  .search { margin-top: 14px; }
+  .search-form { height: 46px; }
+  .search-form kbd { display: none; }
+  .resume { flex-wrap: wrap; gap: 8px; }
+  /* Focus: ring on top, controls underneath */
+  .focus-b { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; padding: 14px 16px 16px; }
+  .ring-wrap { height: 140px; }
+  .focus-ctl { width: 100%; max-width: 360px; }
+  .card-h .mini-seg button { padding: 0 6px; }
+  /* Dock: smaller icons, no magnification */
+  .dock { height: 58px; gap: 6px; padding: 0 7px 7px; border-radius: 18px; }
+  .dock-item { --s: 42px !important; }
+  .dock-sep { height: 32px; }
+  /* Panels take the whole width */
+  .cz { left: 6px; right: 6px; top: 6px; bottom: 6px; width: auto; }
+  .size-pop { right: -40px; }
+  .toast { bottom: 76px; max-width: calc(100vw - 20px); }
+}
