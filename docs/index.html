@@ -45,22 +45,27 @@
 
     /* Background canvas. A fine ladder grid lives only in the space beside the frame and fades out
        toward the window edges. Near the pointer the same grid lights up in colour. */
-    .bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; --mx: -999px; --my: -999px; }
+    .bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; --mx: -999px; --my: -999px; --sy: 0px; }
+    body { position: relative; }
+    /* The grid and its tiles belong to the page, so they move with the content as you scroll. */
+    .bgpage { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+    .bgpage i { position: absolute; inset: 0; }
     .bg i { position: absolute; inset: 0; }
-    .bg .grid { background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 28px);
+    .bgpage .grid { background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 28px 28px;
       -webkit-mask: var(--sides); mask: var(--sides); }
-    .bg { --sides: linear-gradient(90deg, transparent 0, #000 var(--g), transparent var(--g), transparent calc(100% - var(--g)), #000 calc(100% - var(--g)), transparent 100%);
-      --spot: radial-gradient(240px circle at var(--mx) var(--my), #000 0, transparent 72%); }
+    :root { --sides: linear-gradient(90deg, transparent 0, #000 var(--g), transparent var(--g), transparent calc(100% - var(--g)), #000 calc(100% - var(--g)), transparent 100%); }
+    .bg { --spot: radial-gradient(240px circle at var(--mx) var(--my), #000 0, transparent 72%); }
     .bg .hot { background: linear-gradient(115deg, var(--c1), var(--c2) 22%, var(--c3) 42%, var(--c4) 62%, var(--c5) 80%, var(--c6)); opacity: .9; transition: opacity .5s; }
-    .bg .hot.h { -webkit-mask: repeating-linear-gradient(0deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); mask: repeating-linear-gradient(0deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); -webkit-mask-composite: source-in; mask-composite: intersect; }
+    .bg .hot.h { -webkit-mask: repeating-linear-gradient(0deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); mask: repeating-linear-gradient(0deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); -webkit-mask-composite: source-in; mask-composite: intersect; -webkit-mask-position: 0 calc(var(--sy) * -1), 0 0, 0 0; mask-position: 0 calc(var(--sy) * -1), 0 0, 0 0; }
     .bg .hot.v { -webkit-mask: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); mask: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px), var(--spot), var(--sides); -webkit-mask-composite: source-in; mask-composite: intersect; }
     .bg.idle .hot { opacity: 0; }
     /* The scroll line: one smooth looping stroke that draws itself as you scroll. */
-    /* Tiles: grid cells in the side space that fill with colour as you scroll, from the top edge down. */
-    .bg .tiles { -webkit-mask: none; mask: none; }
-    .bg .tiles b { position: absolute; width: 27px; height: 27px; border-radius: 3px; background: var(--c); opacity: 0; transform: scale(.35); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.9,.3,1.2); }
-    .bg .tiles b.on { opacity: var(--o); transform: none; }
-    @media (prefers-reduced-motion: reduce) { .bg .tiles b { transition: none; } }
+    /* Tiles: grid cells in the side space. They sit on the page and pop in as the scroll front reaches them;
+       the few rows right at the front glow brighter, so the fill visibly travels with your scrolling. */
+    .bgpage .tiles b { position: absolute; width: 27px; height: 27px; border-radius: 3px; background: var(--c); opacity: 0; transform: scale(.2); transition: opacity .28s ease, transform .34s cubic-bezier(.2,.9,.3,1.35), filter .5s ease; }
+    .bgpage .tiles b.on { opacity: var(--o); transform: none; }
+    .bgpage .tiles b.on.front { opacity: calc(var(--o) * 1.5 + .28); filter: saturate(1.25); }
+    @media (prefers-reduced-motion: reduce) { .bgpage .tiles b { transition: none; } }
 
     /* The drafting frame: two hairlines run down the whole page, sections rule across them. */
     .frame { position: relative; z-index: 1; width: min(1180px, calc(100% - 40px)); margin: 0 auto; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
@@ -70,6 +75,19 @@
     section::before, section::after, footer::before, footer::after { content: "+"; position: absolute; top: -11px; font: 400 14px/20px var(--mono); color: var(--muted); width: 20px; text-align: center; }
     section::before, footer::before { left: -10.5px; } section::after, footer::after { right: -10.5px; }
     .pad { padding: clamp(56px, 8vw, 110px) clamp(20px, 5vw, 64px); }
+    /* Each section has its own hue (the same run of colours as the side tiles): a soft wash in one corner,
+       a numbered marker, and a faint light that follows the pointer inside the section. */
+    @property --sa { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+    section.pad { --h: var(--c1); --wx: 100%; --wy: 0%; --sx: 50%; --sy: 50%; transition: --sa .5s ease;
+      background: radial-gradient(420px circle at var(--sx) var(--sy), color-mix(in srgb, var(--h) var(--sa), transparent), transparent 70%),
+                  radial-gradient(62% 80% at var(--wx) var(--wy), color-mix(in srgb, var(--h) 12%, transparent), transparent 72%); }
+    section.pad.lit { --sa: 10%; }
+    #dock { --h: var(--c2); } #features { --h: var(--c3); --wx: 0%; --wy: 100%; } #try { --h: var(--c4); }
+    #yours { --h: var(--c5); --wx: 0%; --wy: 100%; } #install { --h: var(--c6); } #private { --h: var(--c1); --wx: 0%; --wy: 100%; }
+    footer { background: radial-gradient(55% 85% at 50% 100%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%); }
+    .secno { position: absolute; top: clamp(56px, 8vw, 110px); right: clamp(20px, 5vw, 64px); display: inline-flex; align-items: center; gap: 9px; font: 500 12px var(--mono); letter-spacing: .12em; color: var(--muted); }
+    .secno::before { content: ""; width: 11px; height: 11px; border-radius: 3px; background: var(--h); }
+    @media (max-width: 700px) { .secno { display: none; } }
     .kicker { display: inline-flex; align-items: center; gap: 8px; font: 500 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
     .kicker::before { content: ""; width: 18px; height: 1px; background: var(--accent); }
     h1, h2 { font-family: var(--serif); font-weight: 400; letter-spacing: -.02em; margin: 0; }
@@ -133,7 +151,7 @@
 
     /* ---------- Dock ---------- */
     .dockrow { display: grid; grid-template-columns: 1fr 1.25fr; gap: 30px; align-items: center; }
-    .dockbed { display: grid; place-items: center; min-height: 230px; border-radius: 22px; border: 1px solid var(--line); background: repeating-linear-gradient(135deg, transparent 0 9px, var(--line) 9px 10px); }
+    .dockbed { display: grid; place-items: center; min-height: 230px; border-radius: 22px; border: 1px solid var(--line); background: repeating-linear-gradient(135deg, transparent 0 9px, var(--line) 9px 10px), color-mix(in srgb, var(--h) 8%, var(--card)); }
     .dock { display: flex; align-items: flex-end; gap: 8px; height: 76px; padding: 0 10px 10px; border-radius: 24px; background: color-mix(in srgb, var(--card) 80%, transparent); backdrop-filter: blur(14px);
       border: 1px solid var(--line2); box-shadow: 0 24px 50px -24px rgba(0,0,0,.45); }
     .dock span { --s: 50px; position: relative; flex: none; width: var(--s); height: var(--s); border-radius: 26%; display: grid; place-items: center; background: var(--c); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 12px -6px rgba(0,0,0,.45); transition: width .18s var(--ease), height .18s var(--ease); cursor: pointer; }
@@ -178,7 +196,7 @@
     .egs button:hover { background: var(--card); transform: translateY(-2px); }
 
     /* ---------- Make it yours ---------- */
-    .yours { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 46px; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+    .yours { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 46px; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; background: color-mix(in srgb, var(--card) 82%, transparent); box-shadow: 0 30px 70px -52px rgba(0,0,0,.4); }
     .yours > div { padding: 30px; } .yours > div + div { border-left: 1px solid var(--line); }
     .sws { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px; padding: 5px; }
     .sw { width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 0; background: var(--c); position: relative; transition: transform .3s var(--spring); }
@@ -189,12 +207,14 @@
     .words small { display: block; margin-top: 8px; font: 500 12px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
 
     /* ---------- Install ---------- */
-    .steps { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 46px; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+    .steps { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 46px; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; background: color-mix(in srgb, var(--card) 82%, transparent); box-shadow: 0 30px 70px -52px rgba(0,0,0,.4); }
+    .step::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--h); transform: scaleX(0); transform-origin: 0 50%; transition: transform .5s var(--ease); }
+    .step:hover::after { transform: none; }
     .step { position: relative; padding: 28px 24px 30px; transition: background .3s; }
     .step + .step { border-left: 1px solid var(--line); }
     .step:hover { background: var(--card); }
-    .step .num { display: block; font: 400 64px/1 var(--serif); color: var(--line2); transition: color .35s, transform .45s var(--spring); transform-origin: 0 100%; }
-    .step:hover .num { color: var(--accent); transform: scale(1.12) rotate(-4deg); }
+    .step .num { display: block; font: 400 64px/1 var(--serif); color: color-mix(in srgb, var(--h) 45%, var(--line2)); transition: color .35s, transform .45s var(--spring); transform-origin: 0 100%; }
+    .step:hover .num { color: var(--h); transform: scale(1.12) rotate(-4deg); }
     .step h3 { margin: 16px 0 6px; font-size: 16.5px; font-weight: 600; }
     .step p { margin: 0; font-size: 14.5px; color: var(--ink2); }
     .copy { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--card); font: 500 12.5px var(--mono); transition: border-color .2s, transform .2s var(--spring); }
@@ -202,8 +222,13 @@
     .copy.done { border-color: #1f9d55; color: #1f9d55; }
 
     /* ---------- Privacy + footer ---------- */
-    .zeros { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 40px; }
-    .zeros div { padding: 8px 0; } .zeros div + div { border-left: 1px solid var(--line); padding-left: 30px; }
+    .zeros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
+    .zeros div { position: relative; padding: 26px 26px 24px; border: 1px solid var(--line); border-radius: 22px; background: color-mix(in srgb, var(--card) 82%, transparent); transition: transform .35s var(--spring), border-color .2s, box-shadow .3s; }
+    .zeros div:hover { transform: translateY(-5px); border-color: var(--line2); box-shadow: 0 26px 50px -34px rgba(0,0,0,.4); }
+    .zeros div::after { content: ""; position: absolute; top: 24px; right: 24px; width: 12px; height: 12px; border-radius: 3px; background: var(--t); transition: transform .45s var(--spring); }
+    .zeros div:hover::after { transform: rotate(90deg) scale(1.25); }
+    .zeros div:nth-child(1) { --t: var(--c1); } .zeros div:nth-child(2) { --t: var(--c4); } .zeros div:nth-child(3) { --t: var(--c6); }
+    #private .lede { margin-top: 26px; }
     .zeros b { display: block; font: 400 clamp(60px, 9vw, 110px)/.9 var(--serif); }
     .zeros span { font: 500 12.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
     footer .end { text-align: center; }
@@ -227,7 +252,7 @@
       .frame { width: calc(100% - 20px); }
       .notch .links { display: none; }
       .steps { grid-template-columns: 1fr; } .step + .step { border-left: 0; border-top: 1px solid var(--line); }
-      .zeros { grid-template-columns: 1fr; } .zeros div + div { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 18px; margin-top: 10px; }
+      .zeros { grid-template-columns: 1fr; }
       .dock { gap: 5px; height: 62px; padding: 0 8px 8px; } .dock span { --s: 36px !important; }
       header.hero { padding-top: 120px; }
     }
@@ -249,7 +274,8 @@
       <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   </nav>
 
-  <div class="bg idle" id="bg" aria-hidden="true"><i class="grid"></i><i class="tiles" id="tiles"></i><i class="hot h"></i><i class="hot v"></i></div>
+  <div class="bg idle" id="bg" aria-hidden="true"><i class="hot h"></i><i class="hot v"></i></div>
+  <div class="bgpage" aria-hidden="true"><i class="grid"></i><i class="tiles" id="tiles"></i></div>
   <div class="frame">
     <header class="hero">
       <span class="badge"><b>v3.3</b>Free for Chrome and Edge</span>
@@ -412,36 +438,50 @@ if (fine && !calm) {
   document.addEventListener('pointerleave', () => bg.classList.add('idle'));
 }
 
-/* Scroll tiles. A sparse, seeded scatter of grid cells in both side spaces, aligned to the 28px grid.
-   The top rows are lit from the start; the rest fill downwards as you scroll and empty again on the way up. */
-const tilesEl = $('#tiles'); let tiles = [], lit = 0;
+/* Sections: a numbered marker each, and a soft light that follows the pointer inside the section. */
+{ const secs = [...document.querySelectorAll('section.pad')], canHover = matchMedia('(hover: hover)').matches;
+  secs.forEach((sec, i) => {
+    const n = document.createElement('span'); n.className = 'secno'; n.setAttribute('aria-hidden', 'true'); n.textContent = `0${i + 1} / 0${secs.length}`; sec.appendChild(n);
+    if (!canHover) return;
+    let r = 0, ev;
+    sec.addEventListener('pointermove', (e) => { ev = e; r ||= requestAnimationFrame(() => { r = 0; const b = sec.getBoundingClientRect(); sec.style.setProperty('--sx', (ev.clientX - b.left) + 'px'); sec.style.setProperty('--sy', (ev.clientY - b.top) + 'px'); sec.classList.add('lit'); }); });
+    sec.addEventListener('pointerleave', () => sec.classList.remove('lit'));
+  }); }
+
+/* Scroll tiles. A sparse, seeded scatter of grid cells down both side spaces, aligned to the 28px grid and
+   scrolling with the page. A tile is lit once the scroll front (most of the way down the window) has passed it,
+   and unlit again when you scroll back up. Tiles just behind the front glow, so the edge of the fill is visible. */
+const tilesEl = $('#tiles'), bgEl = $('#bg'), S = 28, GLOW = 150; let tiles = [], lit = 0, hot = 0;
 const rnd = (c, r, k) => { const x = Math.sin(c * 127.1 + r * 311.7 + k * 74.7) * 43758.5453; return x - Math.floor(x); };
 function buildTiles() {
-  const W = document.documentElement.clientWidth, H = innerHeight, g = Math.max(20, (W - 1180) / 2), S = 28;
+  const W = document.documentElement.clientWidth, H = document.documentElement.scrollHeight, g = Math.max(20, (W - 1180) / 2);
   const rows = Math.ceil(H / S), cols = Math.ceil(W / S), frag = document.createDocumentFragment();
-  tiles = []; lit = 0;
-  for (let c = 0; c < cols; c++) {
+  tiles = []; lit = hot = 0;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const x = c * S, left = x + S <= g, right = x >= W - g;
     if (!left && !right) continue;
     const edge = Math.min(1, (left ? x + S : W - x) / g);                 // 0 at the screen edge, 1 beside the page
-    for (let r = 0; r < rows; r++) {
-      if (rnd(c, r, 1) > .07 + edge * .16) continue;
-      const el = document.createElement('b'), hue = Math.min(5, Math.max(0, Math.floor(r / rows * 6 + rnd(c, r, 2) * 1.6 - .8)));
-      el.style.cssText = `left:${x + 1}px;top:${r * S + 1}px;--c:var(--c${hue + 1});--o:${(.1 + rnd(c, r, 3) * .42) * (.35 + edge * .65)}`;
-      frag.appendChild(el); tiles.push([r / rows + (rnd(c, r, 4) - .5) * .1, el]);
-    }
+    if (rnd(c, r, 1) > .05 + edge * .15) continue;
+    const el = document.createElement('b'), hue = Math.min(5, Math.max(0, Math.floor(r / rows * 6 + rnd(c, r, 2) * 1.4 - .7)));
+    el.style.cssText = `left:${x + 1}px;top:${r * S + 1}px;--c:var(--c${hue + 1});--o:${((.1 + rnd(c, r, 3) * .4) * (.35 + edge * .65)).toFixed(3)}`;
+    frag.appendChild(el); tiles.push([r * S + rnd(c, r, 4) * 40, el]);
   }
   tiles.sort((p, q) => p[0] - q[0]); tilesEl.replaceChildren(frag); drawTiles();
 }
 function drawTiles() {
-  const max = document.documentElement.scrollHeight - innerHeight, front = calm || max < 8 ? 9 : .12 + Math.min(1, scrollY / max) * 1.0;
-  while (lit < tiles.length && tiles[lit][0] <= front) tiles[lit++][1].classList.add('on');
-  while (lit > 0 && tiles[lit - 1][0] > front) tiles[--lit][1].classList.remove('on');
+  const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
+  const front = calm || end ? 1e9 : scrollY + innerHeight * .8, back = calm ? 1e9 : front - GLOW;
+  while (lit < tiles.length && tiles[lit][0] <= front) tiles[lit++][1].classList.add('on', 'front');
+  while (lit > 0 && tiles[lit - 1][0] > front) tiles[--lit][1].classList.remove('on', 'front');
+  hot = Math.min(hot, lit);
+  while (hot < lit && tiles[hot][0] <= back) tiles[hot++][1].classList.remove('front');
+  while (hot > 0 && tiles[hot - 1][0] > back) tiles[--hot][1].classList.add('front');
+  bgEl.style.setProperty('--sy', (scrollY % S) + 'px');
 }
 let sraf = 0;
 addEventListener('scroll', () => { sraf ||= requestAnimationFrame(() => { sraf = 0; drawTiles(); }); }, { passive: true });
 let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(buildTiles, 150); });
-buildTiles();
+addEventListener('load', buildTiles); document.fonts?.ready.then(buildTiles); buildTiles();
 
 /* Dock: the same magnification maths as the extension */
 const ICON = {
