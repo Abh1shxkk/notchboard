@@ -289,8 +289,9 @@ function renderTime(d) {
       const t = d.toLocaleTimeString(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: h12() });
       const h = +d.toLocaleString('en-GB', { timeZone: tz, hour: '2-digit', hour12: false });
       const day = d.toLocaleDateString('en-CA', { timeZone: tz });
-      const rel = day < localDay ? 'yesterday' : day > localDay ? 'tomorrow' : 'today';
-      return `<li><span class="z"><i class="${h >= 7 && h < 19 ? 'day' : ''}"></i>${esc(label)}</span><b>${t}</b><small>${rel}</small></li>`;
+      // Two lines per city. Only say the day when it differs from yours.
+      const rel = day < localDay ? '−1 day' : day > localDay ? '+1 day' : '';
+      return `<li title="${esc(label)}: ${day < localDay ? 'yesterday' : day > localDay ? 'tomorrow' : 'today'}"><span class="z"><i class="${h >= 7 && h < 19 ? 'day' : ''}"></i>${esc(label)}</span><b>${t}${rel ? `<small>${rel}</small>` : ''}</b></li>`;
     }).join('');
   }
 }
