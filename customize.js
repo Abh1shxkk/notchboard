@@ -71,6 +71,7 @@
         <div class="clocks">${CLOCKS.map(([id, name, demo]) => `<button type="button" class="clk ${p.clock === id ? 'on' : ''}" data-clock="${id}"><b class="demo-${id}">${demo}</b><span>${name}</span></button>`).join('')}</div></div>
       ${row('Format', seg('hour12', [['auto', 'Auto'], ['12', '12-hour'], ['24', '24-hour']], p.hour12))}
       ${row('Seconds', `<label class="tog"><input type="checkbox" id="czSec" ${p.seconds ? 'checked' : ''}><i></i></label>`)}
+      ${row('Day progress', `<label class="tog"><input type="checkbox" id="czDayBar" ${p.dayBar !== false ? 'checked' : ''}><i></i></label>`, 'The bar showing how much of today has passed')}
       <div class="c-row col"><div class="c-lab">World clocks<small>Up to three. Type a city label and pick its time zone.</small></div>
         <datalist id="czTz">${TZS.map((z) => `<option value="${z}">`).join('')}</datalist>
         ${[0, 1, 2].map((i) => { const [l, z] = p.zones[i] || ['', '']; return `
@@ -179,6 +180,7 @@
       Prefs.setLayout({ hidden: [...hidden] });
     }
     if (t.id === 'czSec') Prefs.set({ seconds: t.checked });
+    if (t.id === 'czDayBar') Prefs.set({ dayBar: t.checked });
     if (t.id === 'czEmail') Prefs.set({ showEmail: t.checked });
     if (t.id === 'czEngine') Prefs.set({ engine: t.value });
     const p = Prefs.get();

@@ -56,7 +56,7 @@
     sleep: { on: false, mins: 60, keep: [] },
     block: { on: true, sites: ['youtube.com', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com', 'reddit.com', 'netflix.com'] },
     screen: { on: true },
-    clock: 'digital', hour12: 'auto', seconds: true,
+    clock: 'digital', hour12: 'auto', seconds: true, dayBar: true,
   };
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -105,7 +105,7 @@
   }
   function apply() {
     const p = prefs, d = root.dataset;
-    d.palette = p.palette; d.bg = p.bg; d.density = p.density; d.corners = p.corners; d.glass = p.glass; d.clock = p.clock;
+    d.palette = p.palette; d.bg = p.bg; d.density = p.density; d.corners = p.corners; d.glass = p.glass; d.clock = p.clock; d.daybar = p.dayBar === false ? 'off' : 'on';
     root.style.setProperty('--custom', /^#[0-9a-f]{6}$/i.test(p.accent) ? p.accent : '#ff5b1f');
     root.style.setProperty('--dim', String(Math.min(.8, Math.max(0, +p.dim || 0))));
     // 'daily': a new photo each day (picsum.photos serves Unsplash photos; the date is the seed).

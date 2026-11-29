@@ -280,8 +280,8 @@ function renderTime(d) {
   const mid = new Date(d); mid.setHours(0, 0, 0, 0);
   const pct = (d - mid) / DAY, left = DAY - (d - mid);
   $('#dayBar').style.width = (pct * 100).toFixed(2) + '%';
-  $('#dayPct').textContent = Math.floor(pct * 100) + '%';
-  $('#dayLeft').textContent = `${Math.floor(left / 36e5)}h ${Math.floor((left % 36e5) / 6e4)}m left`;
+  $('#dayPct').textContent = `Day ${Math.floor(pct * 100)}%`;
+  $('#dayLeft').textContent = `${Math.floor(left / 36e5)}h ${Math.floor((left % 36e5) / 6e4)}m to midnight`;
   if (d.getSeconds() === 0 || zonesDirty) {
     zonesDirty = false;
     const localDay = d.toLocaleDateString('en-CA');
@@ -289,8 +289,9 @@ function renderTime(d) {
       const t = d.toLocaleTimeString(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: h12() });
       const h = +d.toLocaleString('en-GB', { timeZone: tz, hour: '2-digit', hour12: false });
       const day = d.toLocaleDateString('en-CA', { timeZone: tz });
-      const rel = day < localDay ? 'yesterday' : day > localDay ? 'tomorrow' : 'today';
-      return `<li><span class="z"><i class="${h >= 7 && h < 19 ? 'day' : ''}"></i>${esc(label)}</span><b>${t}</b><small>${rel}</small></li>`;
+      // Two lines per city. Only say the day when it differs from yours.
+      const rel = day < localDay ? '−1 day' : day > localDay ? '+1 day' : '';
+      return `<li title="${esc(label)}: ${day < localDay ? 'yesterday' : day > localDay ? 'tomorrow' : 'today'}"><span class="z"><i class="${h >= 7 && h < 19 ? 'day' : ''}"></i>${esc(label)}</span><b>${t}${rel ? `<small>${rel}</small>` : ''}</b></li>`;
     }).join('');
   }
 }
