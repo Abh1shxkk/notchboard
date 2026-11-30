@@ -740,16 +740,25 @@ class GenieStrips {
   constructor(card, rect) {
     this.card = card; this.rect = rect;           // the card's open position, in board pixels
     this.N = 18; this.ready = false; this.gen = 0;
-    this.layer = document.createElement('div'); this.layer.className = 'genie-layer';
-    this.mo = new MutationObserver(() => this.invalidate());
+    this.layer = null; this.bands = []; this.anims = [];
+    // Live content (the clock, a running stopwatch, hover highlights) changes many times a second.
+    // Those are soft changes: the strips already built stay usable and get refreshed in the
+    // background at most once a second or so. Before, every tick threw the strips away and restarted
+    // a debounce that a 200 ms stopwatch never let finish, so closing fell back to the flat genie at
+    // random. Scrolling or typing are hard changes: old strips would show the wrong content.
+    this.mo = new MutationObserver(() => this.invalidate(false));
     this.mo.observe(card, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-view'] });
-    this.onScroll = () => this.invalidate();
+    this.onScroll = () => this.invalidate(true);
     card.addEventListener('scroll', this.onScroll, true);
     card.addEventListener('input', this.onScroll, true);
     this.timer = setTimeout(() => this.build(), 520);   // after the open animation has settled
   }
-  invalidate() { this.ready = false; this.gen++; clearTimeout(this.timer); this.timer = setTimeout(() => this.build(), 400); }
+  invalidate(hard) {
+    if (hard) { this.ready = false; this.gen++; clearTimeout(this.timer); this.timer = setTimeout(() => this.build(), 300); return; }
+    if (!this.timer) this.timer = setTimeout(() => this.build(), 1200);   // throttle, not debounce
+  }
   build() {
+    this.timer = null;
     const gen = ++this.gen, { card, N } = this, { top, left, width: w, height: hgt } = this.rect, hl = hgt / N;
     const base = card.cloneNode(true);
     base.classList.remove('floating', 'genie'); base.classList.add('genie-card', 'settled');
@@ -759,10 +768,12 @@ class GenieStrips {
     const scrolls = $$(sel, card).map((el) => [el.scrollTop, el.scrollLeft]), ta = $('textarea', card)?.value;
     const layer = document.createElement('div'); layer.className = 'genie-layer';
     document.body.appendChild(layer);
+    this.pending?.remove(); this.pending = layer;
     const bands = [];
     let i = 0;
+    const drop = () => { layer.remove(); if (this.pending === layer) this.pending = null; };
     const work = (dl) => {
-      if (gen !== this.gen || !this.layer) { layer.remove(); return; }
+      if (gen !== this.gen || this.dead) { drop(); return; }
       do {
         const band = document.createElement('div'); band.className = 'genie-band';
         Object.assign(band.style, { left: left + 'px', top: top + i * hl + 'px', width: w + 'px', height: hl + 1 + 'px' });
@@ -774,20 +785,24 @@ class GenieStrips {
         i++;
       } while (i < N && dl.timeRemaining() > 4);
       if (i < N) { idle(work, { timeout: 500 }); return; }
-      this.anims?.forEach((a) => a.cancel());
-      this.layer.remove(); this.layer = layer; this.bands = bands;
-      this.prime();
-      // Ready once the primed strips have been painted (two frames later).
-      requestAnimationFrame(() => requestAnimationFrame(() => { if (gen === this.gen) this.ready = true; }));
+      const key = this.geomKey(), anims = this.prime(bands);
+      // Swap in once the new strips have been painted (two frames later). Until then the previous
+      // set, if still valid, keeps serving a close — there is never a gap with nothing ready.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (gen !== this.gen || this.dead) { anims.forEach((a) => a.cancel()); drop(); return; }
+        this.anims.forEach((a) => a.cancel()); this.layer?.remove();
+        this.layer = layer; this.bands = bands; this.anims = anims; this.key = key; this.pending = null;
+        this.ready = true;
+      }));
     };
     idle(work, { timeout: 500 });
   }
   // Play the curved genie from the card's current screen position. Returns false if not ready.
   play(done) {
-    if (!this.ready) return false;
-    const key = this.geomKey();
-    if (key !== this.key) this.anims.forEach((a, i) => a.effect.setKeyframes(this.frames()[i]));  // window moved since prep
+    if (!this.ready || !this.layer) return false;
+    if (this.geomKey() !== this.key) { const f = this.frames(this.bands); this.anims.forEach((a, i) => a.effect.setKeyframes(f[i])); }  // window moved since prep
     this.stop();
+    this.pending?.remove(); this.pending = null;
     this.layer.classList.add('run');
     this.card.style.visibility = 'hidden';
     this.anims[0].onfinish = () => { done(); this.destroy(); };
@@ -796,10 +811,10 @@ class GenieStrips {
   }
   geomKey() { const r = this.card.getBoundingClientRect(), d = $('#dock').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, d.left, d.top, d.width].map(Math.round).join(); }
   // Keyframes for every strip: a perspective map onto its slice of the funnel at each moment.
-  frames() {
+  frames(bands) {
     const { z, L, T, H, ty, shape } = funnel(this.card.getBoundingClientRect());
     const N = this.N, h = H / N, K = 32;
-    const frames = this.bands.map(() => []);
+    const frames = bands.map(() => []);
     for (let k = 0; k <= K; k++) {
       const t = k / K, { Y, edge } = shape(genieEase(t)), op = genieFade(t);
       for (let i = 0; i < N; i++) {
@@ -814,13 +829,12 @@ class GenieStrips {
   // Create the animations now, paused on frame 0. Starting a transform animation makes the browser
   // repaint each strip's whole card copy; doing it here, in idle time while the card is open, means
   // closing only has to press play.
-  prime() {
-    const f = this.frames();
-    this.key = this.geomKey();
-    this.anims = this.bands.map((b, i) => { const a = b.animate(f[i], { duration: 560, easing: 'linear', fill: 'both' }); a.pause(); return a; });
+  prime(bands) {
+    const f = this.frames(bands);
+    return bands.map((b, i) => { const a = b.animate(f[i], { duration: 560, easing: 'linear', fill: 'both' }); a.pause(); return a; });
   }
-  stop() { this.gen++; clearTimeout(this.timer); this.mo.disconnect(); this.card.removeEventListener('scroll', this.onScroll, true); this.card.removeEventListener('input', this.onScroll, true); }
-  destroy() { this.stop(); this.anims?.forEach((a) => a.cancel()); this.layer?.remove(); this.layer = null; }
+  stop() { this.gen++; clearTimeout(this.timer); this.timer = null; this.mo.disconnect(); this.card.removeEventListener('scroll', this.onScroll, true); this.card.removeEventListener('input', this.onScroll, true); }
+  destroy() { this.dead = true; this.stop(); this.anims.forEach((a) => a.cancel()); this.layer?.remove(); this.pending?.remove(); this.layer = this.pending = null; }
 }
 
 function collapseCard() {
