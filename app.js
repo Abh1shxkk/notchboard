@@ -1,14 +1,13 @@
 // Notchboard v3. Everything comes from local Chrome APIs; nothing is sent anywhere.
 'use strict';
-const VERSION = '3.0.1';
+const VERSION = '3.3.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const DAY = 864e5;
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ============================== Theme ============================== */
-document.documentElement.dataset.theme =
-  localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+/* Theme, palette, background and layout are applied before first paint by prefs.js. */
+const P = () => window.Prefs.get();
 
 /* ============================== Helpers ============================== */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,6 +25,9 @@ const ago = (t) => {
 const store = { get: (k) => chrome.storage.local.get(k), set: (o) => chrome.storage.local.set(o) };
 const isWeb = (u) => /^https?:/i.test(u || '');
 const has = (api) => typeof chrome[api] !== 'undefined';
+// Display scale from fit.js. Screen values (clientX, getBoundingClientRect, innerWidth) are divided
+// by this before they go into a style, because the zoomed page multiplies every length it is given.
+const Z = () => window.UI?.z() || 1;
 
 /* ============================== Naming & categories ============================== */
 const KNOWN = {
@@ -85,7 +87,7 @@ const DEFAULT_TOOLS = [
 ];
 
 /* ============================== State ============================== */
-const S = { tools: [], editing: false, tabs: [], history: [], todos: [], workspaces: [], focus: null, focusPreset: 25, focusLog: {}, doneLog: {} };
+const S = { tools: [], editing: false, tabs: [], groups: new Map(), later: [], history: [], todos: [], dates: [], workspaces: [], focus: null, focusPreset: 25, focusLog: {}, doneLog: {} };
 const loaded = chrome.runtime.getManifest().version;
 const NEEDS_RELOAD = loaded !== VERSION || !has('tabs') || !has('alarms');
 
@@ -133,8 +135,15 @@ function encrypt(el, text = el.textContent, dur = 700) {
   };
   scrambling.set(el, requestAnimationFrame(frame));
 }
-// Card titles decode once on load (staggered).
-$$('.card-h h2').forEach((h, i) => setTimeout(() => encrypt(h, h.textContent, 500), 150 + i * 60));
+// Card titles: the user's own names (Customize → Layout), decoded once on load (staggered).
+function applyTitles(animate) {
+  $$('.board > .card:not(.ghost) .card-h h2').forEach((h, i) => {
+    const t = Prefs.title(h.closest('.card').dataset.card);
+    if (animate) setTimeout(() => encrypt(h, t, 500), 150 + i * 60);
+    else if (h.textContent !== t) encrypt(h, t, 400);
+  });
+}
+applyTitles(true);
 
 /* ============================== Effects: squiggly text ============================== */
 function squiggle(el) {
@@ -147,14 +156,15 @@ function squiggle(el) {
 document.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.fx, .ws li');
   if (!el) return;
-  const r = el.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2.2;
+  const z = Z(), r = el.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2.2 / z;
   const s = document.createElement('span');
   s.className = 'ripple';
-  s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  s.style.cssText = `width:${d}px;height:${d}px;left:${(e.clientX - r.left) / z - d / 2}px;top:${(e.clientY - r.top) / z - d / 2}px`;
   el.appendChild(s); setTimeout(() => s.remove(), 650);
 });
 function burst(x, y) {
   if (REDUCED) return;
+  x /= Z(); y /= Z();
   for (let i = 0; i < 10; i++) {
     const p = document.createElement('i'), a = (Math.PI * 2 * i) / 10, dist = 22 + Math.random() * 22;
     p.className = 'burst';
@@ -181,7 +191,35 @@ const isoWeek = (d) => {
   const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day);
   return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / DAY + 1) / 7);
 };
-const ZONES = [['UTC', 'UTC'], ['London', 'Europe/London'], ['New York', 'America/New_York']];
+const zones = () => (P().zones || []).filter(([, tz]) => { try { Intl.DateTimeFormat(undefined, { timeZone: tz }); return true; } catch { return false; } }).slice(0, 3);
+const h12 = () => ({ '12': true, '24': false }[P().hour12]);   // undefined = follow the system locale
+// Clock in words: "Twenty past eleven", "Quarter to six", "Eleven o'clock".
+const NUM = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'quarter', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+const minWords = (m) => (m === 15 ? 'quarter' : m === 30 ? 'half' : m <= 20 ? NUM[m] : 'twenty-' + NUM[m - 20]);
+function timeInWords(d) {
+  const h = d.getHours(), m = d.getMinutes(), next = NUM[(h + 1) % 12], cur = NUM[h % 12];
+  const s = m === 0 ? `${cur} o’clock` : m <= 30 ? `${minWords(m)} past ${cur}` : `${minWords(60 - m)} to ${next}`;
+  const when = h < 5 ? 'at night' : h < 12 ? 'in the morning' : h < 17 ? 'in the afternoon' : h < 21 ? 'in the evening' : 'at night';
+  return [s.charAt(0).toUpperCase() + s.slice(1), when];
+}
+// Analog dial ticks are drawn once.
+$('#dialTicks').innerHTML = Array.from({ length: 60 }, (_, i) => {
+  const a = i * 6 * Math.PI / 180, big = i % 5 === 0, r1 = big ? 40 : 43, r2 = 46;
+  return `<line class="${big ? 'tk big' : 'tk'}" x1="${50 + r1 * Math.sin(a)}" y1="${50 - r1 * Math.cos(a)}" x2="${50 + r2 * Math.sin(a)}" y2="${50 - r2 * Math.cos(a)}"/>`;
+}).join('');
+function flip(el, text) {
+  if (el.dataset.v === text) return;
+  const prev = el.dataset.v || ''; el.dataset.v = text;
+  if (prev.length !== text.length || el.children.length !== text.length) {
+    el.innerHTML = [...text].map((c) => (c === ':' ? '<b class="fsep">:</b>' : `<span class="ft">${esc(c)}</span>`)).join('');
+    return;
+  }
+  [...text].forEach((c, i) => {
+    if (c === prev[i] || c === ':') return;
+    const t = el.children[i]; t.textContent = c;
+    if (!REDUCED) t.animate([{ transform: 'perspective(200px) rotateX(-90deg)', filter: 'brightness(.6)' }, { transform: 'none', filter: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.7,.3,1.2)' });
+  });
+}
 const tzShort = Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value || '';
 /* ---------- Micro-interaction: rolling digits ---------- */
 // Each character sits in its own slot; when it changes, the old glyph rolls up and the new one rolls in.
@@ -215,27 +253,45 @@ function segInd(seg) {
 const segIndAll = () => $$('.board > .card:not(.ghost) .seg').forEach(segInd);
 addEventListener('resize', segIndAll);
 
+let zonesDirty = true;
 function renderTime(d) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    .formatToParts(d).map((p) => [p.type, p.value]));
-  roll($('#tHM'), `${parts.hour}:${parts.minute}`);
-  roll($('#tS'), parts.second);
+  const p = P(), style = p.clock;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: h12() })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  const hm = `${parts.hour}:${parts.minute}`;
+  $('[data-card="time"]').classList.toggle('no-sec', !p.seconds);
+  if (style === 'analog') {
+    const s = d.getSeconds(), m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
+    $('#hHand').style.transform = `rotate(${h * 30}deg)`;
+    $('#mHand').style.transform = `rotate(${m * 6}deg)`;
+    $('#sHand').style.transform = `rotate(${s * 6}deg)`;
+  } else if (style === 'flip') {
+    flip($('#tFlip'), p.seconds ? `${hm}:${parts.second}` : hm);
+  } else if (style === 'words') {
+    const [w, when] = timeInWords(d);
+    if ($('#tWords').dataset.v !== w) { $('#tWords').dataset.v = w; $('#tWords').innerHTML = `${esc(w)}<small>${when}</small>`; }
+  } else {
+    roll($('#tHM'), hm);
+    roll($('#tS'), parts.second);
+  }
   $('#tAP').textContent = parts.dayPeriod || '24h';
-  $('#tzName').textContent = tzShort;
+  if (!$('#tzName').dataset.wx) $('#tzName').textContent = tzShort;   // extras.js puts the weather here when a city is set
   $('#tDate').textContent = `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · W${isoWeek(d)}`;
   const mid = new Date(d); mid.setHours(0, 0, 0, 0);
   const pct = (d - mid) / DAY, left = DAY - (d - mid);
   $('#dayBar').style.width = (pct * 100).toFixed(2) + '%';
-  $('#dayPct').textContent = Math.floor(pct * 100) + '%';
-  $('#dayLeft').textContent = `${Math.floor(left / 36e5)}h ${Math.floor((left % 36e5) / 6e4)}m left`;
-  if (d.getSeconds() === 0 || !$('#zones').children.length) {
+  $('#dayPct').textContent = `Day ${Math.floor(pct * 100)}%`;
+  $('#dayLeft').textContent = `${Math.floor(left / 36e5)}h ${Math.floor((left % 36e5) / 6e4)}m to midnight`;
+  if (d.getSeconds() === 0 || zonesDirty) {
+    zonesDirty = false;
     const localDay = d.toLocaleDateString('en-CA');
-    $('#zones').innerHTML = ZONES.map(([label, tz]) => {
-      const t = d.toLocaleTimeString(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit' });
+    $('#zones').innerHTML = zones().map(([label, tz]) => {
+      const t = d.toLocaleTimeString(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: h12() });
       const h = +d.toLocaleString('en-GB', { timeZone: tz, hour: '2-digit', hour12: false });
       const day = d.toLocaleDateString('en-CA', { timeZone: tz });
-      const rel = day < localDay ? 'yesterday' : day > localDay ? 'tomorrow' : 'today';
-      return `<li><span class="z"><i class="${h >= 7 && h < 19 ? 'day' : ''}"></i>${label}</span><b>${t}</b><small>${rel}</small></li>`;
+      // Two lines per city. Only say the day when it differs from yours.
+      const rel = day < localDay ? '−1 day' : day > localDay ? '+1 day' : '';
+      return `<li title="${esc(label)}: ${day < localDay ? 'yesterday' : day > localDay ? 'tomorrow' : 'today'}"><span class="z"><i class="${h >= 7 && h < 19 ? 'day' : ''}"></i>${esc(label)}</span><b>${t}${rel ? `<small>${rel}</small>` : ''}</b></li>`;
     }).join('');
   }
 }
@@ -252,6 +308,58 @@ nameEl.contentEditable = 'plaintext-only'; nameEl.spellcheck = false; nameEl.tit
 nameEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nameEl.blur(); } });
 nameEl.addEventListener('blur', () => store.set({ name: nameEl.textContent.trim() || '' }));
 squiggle(nameEl);
+
+/* ---------- User content from Customize: quick links, focus presets, search engine ---------- */
+const safeUrl = (u) => { try { const x = new URL(/^[a-z]+:\/\//i.test(u) ? u : 'https://' + u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
+function renderQuick() {
+  $('#quick').innerHTML = (P().quick || []).slice(0, 4).map((q) => {
+    const u = safeUrl(q.url); if (!u) return '';
+    return `<a class="qa fx" href="${esc(u)}"><img src="${fav(u)}" alt="">${esc(q.name || cleanName('', u))}</a>`;
+  }).join('');
+}
+function renderPresets() {
+  const list = (P().focus || [25, 50, 90, 5]).map((n) => Math.min(240, Math.max(1, Math.round(+n) || 25))).slice(0, 4);
+  if (!list.includes(S.focusPreset)) S.focusPreset = list[0];
+  $('#focusPresets').style.gridTemplateColumns = `repeat(${list.length}, 1fr)`;
+  $('#focusPresets').innerHTML = list.map((m) => `<button class="${m === S.focusPreset ? 'active' : ''}" data-m="${m}">${String(m).padStart(2, '0')}</button>`).join('');
+  requestAnimationFrame(() => segInd($('#focusPresets')));
+}
+const ENGINES = {
+  google: ['Google', 'https://www.google.com/search?q='], ddg: ['DuckDuckGo', 'https://duckduckgo.com/?q='],
+  bing: ['Bing', 'https://www.bing.com/search?q='], brave: ['Brave', 'https://search.brave.com/search?q='],
+  perplexity: ['Perplexity', 'https://www.perplexity.ai/search?q='], chatgpt: ['ChatGPT', 'https://chatgpt.com/?q='],
+  youtube: ['YouTube', 'https://www.youtube.com/results?search_query='],
+};
+function webSearch(q) {
+  const e = ENGINES[P().engine];
+  if (e) location.href = e[1] + encodeURIComponent(q);
+  else chrome.search.query({ text: q, disposition: 'CURRENT_TAB' });
+}
+const engineName = () => ENGINES[P().engine]?.[0] || 'the web';
+
+/* ---------- Signed-in Google account (shown under the date, with a quiet copy button) ---------- */
+// chrome.identity only reads the email Chrome already knows; nothing is fetched or sent anywhere.
+let myEmail = '';
+async function loadEmail() {
+  try { myEmail = (await chrome.identity?.getProfileUserInfo({ accountStatus: 'ANY' }))?.email || ''; } catch { myEmail = ''; }
+  renderEmail();
+}
+function renderEmail() {
+  const show = !!myEmail && P().showEmail !== false;
+  $('#who').hidden = !show;
+  if (!show) return;
+  $('#whoAv').textContent = myEmail[0].toUpperCase();
+  $('#whoMail').textContent = myEmail;
+  $('#whoMail').href = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(myEmail);
+}
+const COPY_ICON = $('#whoCopy').innerHTML;
+const TICK_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+$('#whoCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(myEmail); } catch { toast('Could not copy'); return; }
+  const b = $('#whoCopy'); b.innerHTML = TICK_ICON; b.classList.add('done');
+  toast('Email copied');
+  clearTimeout(b.t); b.t = setTimeout(() => { b.innerHTML = COPY_ICON; b.classList.remove('done'); }, 1400);
+});
 
 function renderSummary() {
   const open = S.todos.filter((t) => !t.done).length;
@@ -272,6 +380,7 @@ function countUp(el, to) {
 async function loadTabs() {
   if (!has('tabs')) return;
   S.tabs = (await chrome.tabs.query({})).filter((t) => isWeb(t.url));
+  S.groups = new Map((await chrome.tabGroups?.query({}).catch(() => []) || []).map((g) => [g.id, g]));
   if (S.winId === undefined) { try { S.winId = (await chrome.windows.getCurrent()).id; } catch { S.winId = null; } }
   renderTabs(); renderDock(); renderSummary(); renderResume(); renderWs();
   countUp($('#kTabs'), S.tabs.length);
@@ -289,15 +398,85 @@ function renderTabs() {
   segInd($('#tabsSeg'));
   if ($('[data-card="tabs"]').dataset.view !== 'open') $('#closeDupesBtn').hidden = true;
   const list = [...S.tabs].sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-  $('#tabsList').innerHTML = list.map((t) => `
-    <li>
+  const row = (t) => `
+    <li class="${t.discarded ? 'asleep' : ''}">
       <button class="row-btn" data-switch="${t.id}">${fi(t.url)}
         <span class="t-main"><span class="t-title">${esc(t.title || host(t.url))}</span>
         <span class="t-sub">${esc(host(t.url))}${t.lastAccessed ? ' · ' + ago(t.lastAccessed) : ''}</span></span></button>
+      ${t.discarded ? '<span class="badge zz" title="Asleep: uses no memory. Click to wake.">zz</span>' : ''}
       ${dupeIds.has(t.id) ? '<span class="badge">dupe</span>' : ''}
+      <button class="mini-x" data-later="${t.id}" title="Save for later and close" aria-label="Save for later">${ICON_LATER}</button>
       <button class="mini-x" data-close="${t.id}" title="Close tab" aria-label="Close tab">✕</button>
-    </li>`).join('') || `<p class="empty">${NEEDS_RELOAD ? 'Click “Apply update” in the Daily brief to enable tab features.' : 'No web tabs open.'}</p>`;
+    </li>`;
+  // Tabs in Chrome tab groups are listed under their group, with one click to close the whole group.
+  const grouped = new Map(), loose = [];
+  for (const t of list) (t.groupId > -1 ? (grouped.get(t.groupId) || grouped.set(t.groupId, []).get(t.groupId)).push(t) : loose.push(t));
+  let html = loose.map(row).join('');
+  for (const [gid, tabs] of grouped) {
+    const g = S.groups?.get(gid) || {};
+    html += `<li class="grp" style="--gc:${GROUP_COLORS[g.color] || 'var(--muted)'}"><i></i><b>${esc(g.title || 'Group')}</b><small>${tabs.length} tab${tabs.length > 1 ? 's' : ''}</small>
+      <button class="btn sm" data-closegroup="${gid}">Close group</button></li>` + tabs.map(row).join('');
+  }
+  $('#tabsList').innerHTML = html || `<p class="empty">${NEEDS_RELOAD ? 'Click “Apply update” in the Daily brief to enable tab features.' : 'No web tabs open.'}</p>`;
+  const asleep = S.tabs.filter((t) => t.discarded).length;
+  $('#sleepBtn').classList.toggle('on', asleep > 0);
+  $('#sleepBtn').title = asleep ? `${asleep} tab${asleep > 1 ? 's' : ''} asleep · click to put the rest of your inactive tabs to sleep` : 'Put inactive tabs to sleep (frees memory)';
 }
+const ICON_LATER = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+const GROUP_COLORS = { grey: '#8a8a8a', blue: '#2f6bff', red: '#e5484d', yellow: '#f2b01e', green: '#23945a', pink: '#e5396f', purple: '#7c4dff', cyan: '#0d9a9a', orange: '#ff5b1f' };
+const CAT_GROUP = { Work: 'orange', Dev: 'blue', AI: 'purple', University: 'green', Google: 'cyan', Social: 'pink', Other: 'grey' };
+
+/* ---------- Group tabs by type (Chrome tab groups) ---------- */
+async function groupTabs() {
+  if (!chrome.tabGroups) { toast('Apply the update first (see Daily brief)'); return; }
+  const tabs = (await chrome.tabs.query({})).filter((t) => isWeb(t.url) && !t.pinned && t.groupId === -1);
+  const buckets = new Map();
+  for (const t of tabs) { const k = t.windowId + '|' + categorize(t.url, t.title); (buckets.get(k) || buckets.set(k, []).get(k)).push(t.id); }
+  const made = [];
+  for (const [k, ids] of buckets) {
+    if (ids.length < 2) continue;                       // a group of one isn't a group
+    const [windowId, cat] = k.split('|');
+    const gid = await chrome.tabs.group({ tabIds: ids, createProperties: { windowId: +windowId } });
+    await chrome.tabGroups.update(gid, { title: cat, color: CAT_GROUP[cat] || 'grey' });
+    made.push(...ids);
+  }
+  if (!made.length) { toast('Nothing to group: need 2+ tabs of the same type'); return; }
+  toast(`Grouped ${made.length} tabs`, { label: 'Undo', run: () => chrome.tabs.ungroup(made) });
+  refreshTabsSoon();
+}
+$('#groupBtn').addEventListener('click', groupTabs);
+$('#sleepBtn').addEventListener('click', async () => {
+  const r = await chrome.runtime.sendMessage({ type: 'sleepNow' }).catch(() => null);
+  toast(r?.n ? `${r.n} tab${r.n > 1 ? 's' : ''} asleep · they wake when you open them` : 'No inactive tabs to put to sleep');
+  refreshTabsSoon();
+});
+
+/* ---------- Later (reading list) ---------- */
+function renderLater() {
+  const n = S.later.length;
+  $('#segLater').textContent = n ? `Later ${n}` : 'Later';
+  segInd($('#tabsSeg'));
+  $('#laterList').innerHTML = S.later.map((r, i) => `
+    <li><button class="row-btn" data-read="${i}">${fi(r.url)}
+      <span class="t-main"><span class="t-title">${esc(r.title || host(r.url))}</span><span class="t-sub">${esc(host(r.url))} · saved ${ago(r.added)} ago</span></span></button>
+      <button class="mini-x" data-unlater="${i}" title="Remove" aria-label="Remove">✕</button></li>`).join('')
+    || '<p class="empty">Nothing saved. Use the bookmark icon on any open tab to read it later.</p>';
+}
+const saveLater = () => { store.set({ later: S.later }); renderLater(); };
+async function readLater(tab) {
+  S.later = S.later.filter((r) => r.url !== tab.url);
+  S.later.unshift({ url: tab.url, title: tab.title, added: Date.now() });
+  saveLater();
+  await chrome.tabs.remove(tab.id).catch(() => {});
+  toast('Saved for later', { label: 'Undo', run: () => { S.later = S.later.filter((r) => r.url !== tab.url); saveLater(); chrome.tabs.create({ url: tab.url, active: false }); } });
+}
+$('#laterList').addEventListener('click', (e) => {
+  const x = e.target.closest('[data-unlater]');
+  if (x) { const [r] = S.later.splice(+x.dataset.unlater, 1); saveLater(); toast('Removed', { label: 'Undo', run: () => { S.later.splice(+x.dataset.unlater, 0, r); saveLater(); } }); return; }
+  const o = e.target.closest('[data-read]'); if (!o) return;
+  const [r] = S.later.splice(+o.dataset.read, 1); saveLater();
+  e.ctrlKey || e.metaKey ? chrome.tabs.create({ url: r.url, active: false }) : (location.href = r.url);
+});
 // Resume: the tabs you were in most recently, one click to jump back.
 function renderResume() {
   const recent = [...S.tabs].filter((t) => !t.active).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0)).slice(0, 5);
@@ -311,8 +490,14 @@ $('#resume').addEventListener('click', (e) => {
   const t = S.tabs.find((x) => x.id === +b.dataset.switch); if (t) switchTo(t);
 });
 $('#tabsList').addEventListener('click', async (e) => {
-  const sw = e.target.closest('[data-switch]'), cl = e.target.closest('[data-close]');
+  const sw = e.target.closest('[data-switch]'), cl = e.target.closest('[data-close]'), lt = e.target.closest('[data-later]'), cg = e.target.closest('[data-closegroup]');
   if (cl) { cl.closest('li').classList.add('leaving'); await chrome.tabs.remove(+cl.dataset.close).catch(() => {}); }
+  else if (lt) { const t = S.tabs.find((x) => x.id === +lt.dataset.later); if (t) { lt.closest('li').classList.add('leaving'); readLater(t); } }
+  else if (cg) {
+    const ids = S.tabs.filter((t) => t.groupId === +cg.dataset.closegroup).map((t) => t.id);
+    await chrome.tabs.remove(ids).catch(() => {});
+    toast(`Closed ${ids.length} tabs`, { label: 'Undo', run: async () => { for (let i = 0; i < ids.length; i++) await chrome.sessions.restore().catch(() => {}); } });
+  }
   else if (sw) { const t = S.tabs.find((x) => x.id === +sw.dataset.switch); if (t) switchTo(t); }
 });
 async function closeDupes() {
@@ -325,7 +510,8 @@ async function closeDupes() {
 $('#closeDupesBtn').addEventListener('click', (e) => { burst(e.clientX, e.clientY); closeDupes(); });
 let tabsTimer;
 const refreshTabsSoon = () => { clearTimeout(tabsTimer); tabsTimer = setTimeout(() => { loadTabs(); buildBrief(); }, 250); };
-if (has('tabs')) ['onCreated', 'onRemoved', 'onUpdated', 'onActivated'].forEach((ev) => chrome.tabs[ev].addListener(refreshTabsSoon));
+if (has('tabs')) ['onCreated', 'onRemoved', 'onUpdated', 'onActivated', 'onReplaced'].forEach((ev) => chrome.tabs[ev]?.addListener(refreshTabsSoon));
+if (chrome.tabGroups) ['onCreated', 'onRemoved', 'onUpdated'].forEach((ev) => chrome.tabGroups[ev].addListener(refreshTabsSoon));
 
 /* ============================== Floating dock ============================== */
 const ICONS = {
@@ -353,15 +539,23 @@ function renderDock() {
 }
 // Magnification: items near the cursor grow, like the macOS dock.
 const BASE = 46, MAXS = 74, RANGE = 150;
+// At most one update per frame: mice fire mousemove far more often than the screen refreshes,
+// and each update resizes icons and re-blurs the glass dock. Read every rect first, then write.
+let dockX = null, dockRaf = 0;
 $('#dock').addEventListener('mousemove', (e) => {
-  if (S.editing || REDUCED) return;
-  $$('.dock-item', $('#dock')).forEach((it) => {
-    const r = it.getBoundingClientRect(), d = Math.abs(e.clientX - (r.left + r.width / 2));
-    const s = BASE + (MAXS - BASE) * Math.max(0, Math.cos(Math.min(d / RANGE, 1) * Math.PI / 2));
-    it.style.setProperty('--s', s.toFixed(1) + 'px');
+  if (S.editing || REDUCED || innerWidth < 1100) return;   // small screens: the dock scrolls instead
+  dockX = e.clientX;
+  dockRaf ||= requestAnimationFrame(() => {
+    dockRaf = 0; if (dockX === null) return;
+    const items = $$('.dock-item', $('#dock')), z = Z();
+    const sizes = items.map((it) => {
+      const r = it.getBoundingClientRect(), d = Math.abs(dockX - (r.left + r.width / 2)) / z;
+      return BASE + (MAXS - BASE) * Math.max(0, Math.cos(Math.min(d / RANGE, 1) * Math.PI / 2));
+    });
+    items.forEach((it, i) => it.style.setProperty('--s', sizes[i].toFixed(1) + 'px'));
   });
 });
-$('#dock').addEventListener('mouseleave', () => $$('.dock-item', $('#dock')).forEach((it) => it.style.removeProperty('--s')));
+$('#dock').addEventListener('mouseleave', () => { dockX = null; $$('.dock-item', $('#dock')).forEach((it) => it.style.removeProperty('--s')); });
 function launchTool(t, e) {
   if (e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) return false;
   const live = openTabFor(t.url);
@@ -452,66 +646,202 @@ function expandCard(card) {
   $$('[id]', ph).forEach((el) => el.removeAttribute('id'));
   const ta = $('textarea', card); if (ta) $('textarea', ph).value = ta.value;
   card.after(ph);
-  Object.assign(card.style, { top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px' });
+  const z = Z(), vw = innerWidth / z, vh = innerHeight / z;
+  Object.assign(card.style, { top: r.top / z + 'px', left: r.left / z + 'px', width: r.width / z + 'px', height: r.height / z + 'px' });
   card.classList.add('floating');
   card.getBoundingClientRect(); // commit start frame
-  const w = Math.min(860, innerWidth * .9), h = Math.min(640, innerHeight * .82);
-  Object.assign(card.style, { top: (innerHeight - h) / 2 + 'px', left: (innerWidth - w) / 2 + 'px', width: w + 'px', height: h + 'px' });
+  const w = Math.min(860, vw * .9), h = Math.min(640, vh * .82);
+  Object.assign(card.style, { top: (vh - h) / 2 + 'px', left: (vw - w) / 2 + 'px', width: w + 'px', height: h + 'px' });
   card.classList.add('expanded');
   $('#scrim').classList.add('show');
-  expanded = { card, ph };
+  // Fast devices get the real curved genie on close. Its strips are built now, in idle time, while
+  // the card sits open, so closing has no setup cost. Slow devices (Smooth effects) skip this.
+  const strips = document.documentElement.classList.contains('lite') || REDUCED ? null
+    : new GenieStrips(card, { top: (vh - h) / 2, left: (vw - w) / 2, width: w, height: h });
+  expanded = { card, ph, strips };
 }
-// Genie: the window funnels down and is sucked into the dock, like minimizing on macOS.
+// Genie, the way macOS really does it: the card is cut into thin horizontal strips. Phase 1 stretches
+// the bottom down to the dock while the sides curve into a funnel; phase 2 slides the content down
+// through it. Each strip gets a perspective transform that maps it exactly onto its slice of the
+// funnel (a trapezoid), so neighbouring strips meet edge to edge and the content bends without seams.
 const smooth = (x) => x * x * (3 - 2 * x);
-function genieFrames(ox, dy, steps = 14) {
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+// matrix3d taking the rect [0,w]×[y0,y0+hb] onto quad p0 p1 p2 p3 (TL, TR, BR, BL). Heckbert's square→quad.
+function quadMatrix(w, y0, hb, [x0, Y0], [x1, Y1], [x2, Y2], [x3, Y3]) {
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = Y1 - Y2, dy2 = Y3 - Y2, dy3 = Y0 - Y1 + Y2 - Y3;
+  const den = dx1 * dy2 - dx2 * dy1 || 1e-9;
+  const g = (dx3 * dy2 - dx2 * dy3) / den, h = (dx1 * dy3 - dx3 * dy1) / den;
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, c = x0, d = Y1 - Y0 + g * Y1, e = Y3 - Y0 + h * Y3, f = Y0;
+  // compose with (x, y) → (x / w, (y − y0) / hb)
+  const m = [[a / w, b / hb, c - b * y0 / hb], [d / w, e / hb, f - e * y0 / hb], [g / w, h / hb, 1 - h * y0 / hb]];
+  return `matrix3d(${m[0][0]},${m[1][0]},0,${m[2][0]},${m[0][1]},${m[1][1]},0,${m[2][1]},0,0,1,0,${m[0][2]},${m[1][2]},0,${m[2][2]})`;
+}
+// The funnel for a card at screen rect r: screen Y of source row y at progress p, and the funnel's
+// left/right edges at screen Y.
+function funnel(r) {
+  const z = Z(), dk = $('#dock').getBoundingClientRect();
+  const L = r.left, T = r.top, W = r.width, H = r.height, R = L + W, B = T + H;
+  const tx = dk.left + dk.width / 2, ty = dk.top + dk.height * .45, tw = 34 * z;   // the slot it drains into
+  const shape = (p) => {
+    const c = smooth(clamp01(p / .42));                 // funnel forms
+    const q = clamp01((p - .28) / .72) ** 2;            // content slides in, accelerating
+    const span = (B + (ty - B) * c) - T;                 // window stretches toward the dock
+    const top = T + q * (ty - T + 2);
+    const Y = (y) => Math.min(ty, top + y * span / H);
+    const edge = (Y) => {
+      const f = smooth(smooth(clamp01((Y - T) / (ty - T)))) * c;   // S-curve: wide on top, pinches fast, long neck
+      return [L + (tx - tw / 2 - L) * f, R + (tx + tw / 2 - R) * f];
+    };
+    return { Y, edge };
+  };
+  return { z, L, T, W, H, ty, shape };
+}
+const genieEase = (t) => .3 * t + .7 * t * t;          // eases in, pulled faster as it nears the dock
+const genieFade = (t) => (t < .82 ? 1 : 1 - (t - .82) / .18);   // the last sliver dissolves into the dock icon
+
+// Light genie (slow devices, or when the strips aren't ready): the card itself is mapped onto the
+// funnel's outline with one perspective transform. No copies, no layout, no repaint: frames are
+// computed up front and run as a Web Animation on the compositor thread.
+function genieFlat(card, done) {
+  const { z, L, T, W, H, ty, shape } = funnel(card.getBoundingClientRect());
+  const D = document.documentElement.classList.contains('lite') ? 440 : 500, K = 30;
+  const P = (X, Yv) => [(X - L) / z, (Yv - T) / z];
   const frames = [];
-  for (let k = 0; k <= steps; k++) {
-    const p = k / steps;
-    const pinch = Math.min(1, p * 1.35);          // how hard the bottom is pinched
-    const topShrink = Math.max(0, (p - .55) / .45); // the top follows late
-    const pts = [];
-    const N = 10;
-    for (let j = 0; j <= N; j++) {                 // left edge, top → bottom
-      const y = j / N;
-      const f = Math.max(.015, (1 - pinch * (.15 + .85 * smooth(y))) * (1 - topShrink * .92));
-      pts.push(`${(ox - ox * f).toFixed(2)}% ${(y * 100).toFixed(1)}%`);
-    }
-    for (let j = N; j >= 0; j--) {                 // right edge, bottom → top
-      const y = j / N;
-      const f = Math.max(.015, (1 - pinch * (.15 + .85 * smooth(y))) * (1 - topShrink * .92));
-      pts.push(`${(ox + (100 - ox) * f).toFixed(2)}% ${(y * 100).toFixed(1)}%`);
-    }
+  for (let k = 0; k <= K; k++) {
+    const t = k / K, { Y, edge } = shape(genieEase(t));
+    const Y0 = Math.min(Y(0), ty - .6), Y1 = Math.max(Y0 + .6, Y(H));   // never fully flat
+    const [l0, r0] = edge(Y0);
+    let [l1, r1] = edge(Y1);
+    // One perspective map foreshortens hard when the bottom is much narrower than the top (the header
+    // balloons, rows crush into the neck). Keep the bottom at least ~45% of the top so it reads as the
+    // card pouring in, then both edges shrink into the dock together.
+    const bw = Math.max(r1 - l1, .45 * (r0 - l0)), bc = (l1 + r1) / 2;
+    l1 = bc - bw / 2; r1 = bc + bw / 2;
     frames.push({
-      clipPath: `polygon(${pts.join(',')})`,
-      transform: `translateY(${(dy * p ** 2.2).toFixed(1)}px) scaleY(${(1 - .97 * p ** 1.6).toFixed(3)})`,
-      opacity: p > .85 ? 1 - (p - .85) / .15 : 1,
-      offset: p,
+      offset: t,
+      transform: quadMatrix(W / z, 0, H / z, P(l0, Y0), P(r0, Y0), P(r1, Y1), P(l1, Y1)),
+      opacity: genieFade(t),
     });
   }
-  return frames;
+  card.classList.add('genie');
+  card.style.transformOrigin = '0 0';
+  const anim = card.animate(frames, { duration: D, easing: 'linear', fill: 'forwards' });
+  anim.onfinish = () => { done(); anim.cancel(); };
 }
+
+// Real genie (fast devices): the card is cut into horizontal strips, each a band-sized window onto
+// a copy of the card. Every strip gets a perspective map onto its own slice of a curved funnel, so
+// neighbours meet edge to edge and the content bends like macOS. Copies are expensive to lay out,
+// so they're built a few at a time in idle callbacks while the card is open, and rebuilt (again in
+// idle time) if the card's content or scroll position changes. If they aren't ready at close time,
+// the light genie runs instead, so closing never waits.
+const idle = window.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 30));
+class GenieStrips {
+  constructor(card, rect) {
+    this.card = card; this.rect = rect;           // the card's open position, in board pixels
+    this.N = 18; this.ready = false; this.gen = 0;
+    this.layer = document.createElement('div'); this.layer.className = 'genie-layer';
+    this.mo = new MutationObserver(() => this.invalidate());
+    this.mo.observe(card, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-view'] });
+    this.onScroll = () => this.invalidate();
+    card.addEventListener('scroll', this.onScroll, true);
+    card.addEventListener('input', this.onScroll, true);
+    this.timer = setTimeout(() => this.build(), 520);   // after the open animation has settled
+  }
+  invalidate() { this.ready = false; this.gen++; clearTimeout(this.timer); this.timer = setTimeout(() => this.build(), 400); }
+  build() {
+    const gen = ++this.gen, { card, N } = this, { top, left, width: w, height: hgt } = this.rect, hl = hgt / N;
+    const base = card.cloneNode(true);
+    base.classList.remove('floating', 'genie'); base.classList.add('genie-card', 'settled');
+    base.removeAttribute('style'); base.setAttribute('inert', ''); base.setAttribute('aria-hidden', 'true');
+    $$('[id]', base).forEach((el) => el.removeAttribute('id'));
+    const sel = '.card-b, .list, .ranked, .todos, .ws, textarea';
+    const scrolls = $$(sel, card).map((el) => [el.scrollTop, el.scrollLeft]), ta = $('textarea', card)?.value;
+    const layer = document.createElement('div'); layer.className = 'genie-layer';
+    document.body.appendChild(layer);
+    const bands = [];
+    let i = 0;
+    const work = (dl) => {
+      if (gen !== this.gen || !this.layer) { layer.remove(); return; }
+      do {
+        const band = document.createElement('div'); band.className = 'genie-band';
+        Object.assign(band.style, { left: left + 'px', top: top + i * hl + 'px', width: w + 'px', height: hl + 1 + 'px' });
+        const c = base.cloneNode(true);
+        Object.assign(c.style, { top: -i * hl + 'px', width: w + 'px', height: hgt + 'px' });
+        band.appendChild(c); layer.appendChild(band); bands.push(band);
+        $$(sel, c).forEach((el, k) => { if (scrolls[k]) [el.scrollTop, el.scrollLeft] = scrolls[k]; });
+        if (ta != null) { const t = $('textarea', c); if (t) t.value = ta; }
+        i++;
+      } while (i < N && dl.timeRemaining() > 4);
+      if (i < N) { idle(work, { timeout: 500 }); return; }
+      this.anims?.forEach((a) => a.cancel());
+      this.layer.remove(); this.layer = layer; this.bands = bands;
+      this.prime();
+      // Ready once the primed strips have been painted (two frames later).
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (gen === this.gen) this.ready = true; }));
+    };
+    idle(work, { timeout: 500 });
+  }
+  // Play the curved genie from the card's current screen position. Returns false if not ready.
+  play(done) {
+    if (!this.ready) return false;
+    const key = this.geomKey();
+    if (key !== this.key) this.anims.forEach((a, i) => a.effect.setKeyframes(this.frames()[i]));  // window moved since prep
+    this.stop();
+    this.layer.classList.add('run');
+    this.card.style.visibility = 'hidden';
+    this.anims[0].onfinish = () => { done(); this.destroy(); };
+    this.anims.forEach((a) => a.play());
+    return true;
+  }
+  geomKey() { const r = this.card.getBoundingClientRect(), d = $('#dock').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, d.left, d.top, d.width].map(Math.round).join(); }
+  // Keyframes for every strip: a perspective map onto its slice of the funnel at each moment.
+  frames() {
+    const { z, L, T, H, ty, shape } = funnel(this.card.getBoundingClientRect());
+    const N = this.N, h = H / N, K = 32;
+    const frames = this.bands.map(() => []);
+    for (let k = 0; k <= K; k++) {
+      const t = k / K, { Y, edge } = shape(genieEase(t)), op = genieFade(t);
+      for (let i = 0; i < N; i++) {
+        const Y0 = Math.min(Y(i * h), ty - .02), Y1 = Math.max(Y0 + .02, Y((i + 1) * h));
+        const [l0, r0] = edge(Y0), [l1, r1] = edge(Y1), oy = T + i * h;
+        const Q = (X, Yv) => [(X - L) / z, (Yv - oy) / z];
+        frames[i].push({ offset: t, opacity: op, transform: quadMatrix(this.rect.width, 0, this.rect.height / N, Q(l0, Y0), Q(r0, Y0), Q(r1, Y1), Q(l1, Y1)) });
+      }
+    }
+    return frames;
+  }
+  // Create the animations now, paused on frame 0. Starting a transform animation makes the browser
+  // repaint each strip's whole card copy; doing it here, in idle time while the card is open, means
+  // closing only has to press play.
+  prime() {
+    const f = this.frames();
+    this.key = this.geomKey();
+    this.anims = this.bands.map((b, i) => { const a = b.animate(f[i], { duration: 560, easing: 'linear', fill: 'both' }); a.pause(); return a; });
+  }
+  stop() { this.gen++; clearTimeout(this.timer); this.mo.disconnect(); this.card.removeEventListener('scroll', this.onScroll, true); this.card.removeEventListener('input', this.onScroll, true); }
+  destroy() { this.stop(); this.anims?.forEach((a) => a.cancel()); this.layer?.remove(); this.layer = null; }
+}
+
 function collapseCard() {
   if (!expanded || animating) return;
-  const { card, ph } = expanded; expanded = null; animating = true;
-  const r = card.getBoundingClientRect(), dock = $('#dock').getBoundingClientRect();
-  const ox = Math.min(98, Math.max(2, ((dock.left + dock.width / 2) - r.left) / r.width * 100));
-  const dy = dock.top + dock.height / 2 - r.bottom;
-  $('#scrim').classList.remove('show');
+  const { card, ph, strips } = expanded; expanded = null; animating = true;
+  // Fade only the dimming: re-blurring the whole screen every frame of the fade is what stutters.
+  const scrim = $('#scrim'); scrim.classList.add('closing'); scrim.classList.remove('show');
+  setTimeout(() => scrim.classList.remove('closing'), 400);
   ph.classList.add('back');
   const finish = () => {
     card.classList.remove('floating', 'expanded', 'genie');
     card.removeAttribute('style');
     ph.remove(); animating = false;
   };
-  if (REDUCED) { finish(); return; }
-  card.classList.add('genie');
-  card.style.transformOrigin = `${ox}% 100%`;
-  const anim = card.animate(genieFrames(ox, dy), { duration: 340, easing: 'cubic-bezier(.45,0,.85,.35)', fill: 'forwards' });
-  anim.onfinish = () => {
-    finish(); anim.cancel();
+  if (REDUCED) { strips?.destroy(); finish(); return; }
+  const landed = () => {
+    finish();
     $('#dock').animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-5px) scale(1.015)' }, { transform: 'translateY(0)' }],
       { duration: 260, easing: 'cubic-bezier(.34,1.5,.64,1)' });
   };
+  if (!strips?.play(landed)) { strips?.destroy(); genieFlat(card, landed); }
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('.exp'); if (!b) return;
@@ -575,6 +905,29 @@ $('#frequent').addEventListener('click', (e) => {
     b.textContent = '✓'; b.classList.add('pinned');   // + morphs into a tick
   }
 });
+
+/* ---------- Today → Screen time (tracked by background.js, stored locally) ---------- */
+const dur = (s) => (s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
+async function renderScreen() {
+  const card = $('[data-card="today"]:not(.ghost)');
+  if (!P().screen.on) { $('#screenList').innerHTML = '<p class="empty">Screen time is off. Turn it on in Customize → Tools.</p>'; return; }
+  await chrome.runtime.sendMessage({ type: 'flushScreen' }).catch(() => {});   // include the current minute
+  const { screen = {} } = await store.get('screen');
+  const day = Object.entries(screen[todayKey()] || {}).sort((a, b) => b[1] - a[1]);
+  const total = day.reduce((n, [, s]) => n + s, 0), max = day[0]?.[1] || 1;
+  if (card.dataset.view === 'screen') $('#todayMeta').textContent = total ? `${dur(total)} today` : '';
+  $('#screenList').innerHTML = day.slice(0, 12).map(([h, s]) => `
+    <li>${fi('https://' + h, 'sm')}<span class="sn">${esc(cleanName('', 'https://' + h))}</span>
+      <span class="meter"><b style="width:${Math.max(4, (s / max) * 100)}%"></b></span><span class="st">${dur(s)}</span></li>`).join('')
+    || '<p class="empty">Nothing yet today. Time on each site shows up here as you browse.</p>';
+}
+$('#todaySeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  const card = $('[data-card="today"]'); card.dataset.view = b.dataset.v;
+  $$('#todaySeg button').forEach((x) => x.classList.toggle('active', x === b)); segInd($('#todaySeg'));
+  if (b.dataset.v === 'screen') renderScreen(); else $('#todayMeta').textContent = $('#todayMeta').dataset.rest || '';
+});
+setInterval(() => { if ($('[data-card="today"]').dataset.view === 'screen' && !document.hidden) renderScreen(); }, 30e3);
 
 /* ---------- Micro-interaction: live readouts on hover ---------- */
 // Today: hovering an hour bar shows its count in the header.
@@ -661,7 +1014,7 @@ function buildResults(q) {
   if (tabs.length) out.push({ group: 'Open tabs' }, ...tabs.map(([, t]) => ({ icon: fav(t.url), title: t.title, sub: host(t.url), kind: 'switch', run: () => switchTo(t) })));
   if (acts.length) out.push({ group: 'Actions' }, ...acts);
   if (hist.length) out.push({ group: 'History' }, ...hist.map(([, h]) => ({ icon: fav(h.url), title: h.title || h.url, sub: host(h.url), kind: ago(h.lastVisitTime), run: go(h.url) })));
-  out.push({ group: 'Web' }, { glyph: 'G', title: `Search the web for “${q}”`, kind: 'enter', run: () => chrome.search.query({ text: q, disposition: 'CURRENT_TAB' }) });
+  out.push({ group: 'Web' }, { glyph: 'G', title: `Search ${engineName()} for “${q}”`, kind: 'enter', run: () => webSearch(q) });
   return out;
 }
 class ResultList {
@@ -727,7 +1080,15 @@ const ACTIONS = [
   { glyph: '⧉', title: 'Close duplicate tabs', alias: 'dupes clean', kind: 'action', run: () => closeDupes().then((n) => !n && toast('No duplicates')) },
   { glyph: '▣', title: 'Save this window as a workspace', alias: 'workspace session save', kind: 'action', run: () => showWsForm() },
   { glyph: '+', title: 'Add a tool to the dock', alias: 'pin new tool', kind: 'action', run: () => openModal() },
+  { glyph: '⚙', title: 'Customize: theme, layout, clock, links', alias: 'settings customize edit theme colour color palette wallpaper background layout cards clock style rename preferences', kind: 'action', run: () => window.Customize?.open() },
+  { glyph: '⇄', title: 'Arrange cards (drag to swap, hide)', alias: 'layout move swap rearrange cards edit board', kind: 'action', run: () => window.Customize?.arrange(true) },
   { glyph: '◐', title: 'Toggle light / dark', alias: 'theme dark light mode', kind: 'action', run: () => toggleTheme() },
+  { glyph: '⤢', title: 'Display size: fit to this screen', alias: 'zoom scale size auto fit laptop screen resolution responsive', kind: 'action', run: () => sizeTo('auto') },
+  { glyph: 'A', title: 'Display size: bigger', alias: 'zoom in scale size larger increase', kind: 'action', run: () => sizeTo(1) },
+  { glyph: 'a', title: 'Display size: smaller', alias: 'zoom out scale size decrease compact', kind: 'action', run: () => sizeTo(-1) },
+  { glyph: '≈', title: 'Effects: smooth (lighter, for slower laptops)', alias: 'performance lag slow laggy fast lite blur glass battery', kind: 'action', run: () => { UI.setFx('lite'); toast('Effects: smooth'); } },
+  { glyph: '✦', title: 'Effects: full glass', alias: 'performance blur glass pretty', kind: 'action', run: () => { UI.setFx('full'); toast('Effects: full'); } },
+  { glyph: '⟳', title: 'Effects: auto-detect', alias: 'performance auto lag', kind: 'action', run: () => { UI.setFx('auto'); toast('Effects: auto, checking this device'); } },
   { glyph: '✎', title: 'Write in scratchpad', alias: 'notes', kind: 'action', run: () => $('#notes').focus() },
   { glyph: '↺', title: 'Reopen last closed tab', alias: 'restore undo', kind: 'action', run: () => chrome.sessions.restore() },
 ];
@@ -736,8 +1097,14 @@ const ACTIONS = [
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); pal.hidden ? openPalette() : closePalette(); return; }
+  // Ctrl+Alt + / − / 0: display size (plain Ctrl +/− stays the browser's own zoom)
+  if (window.UI && e.ctrlKey && e.altKey && !e.metaKey) {
+    const step = { '=': 1, '+': 1, '-': -1, '_': -1, '0': 'auto' }[e.key] ?? { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1, Digit0: 'auto', Numpad0: 'auto' }[e.code];
+    if (step !== undefined) { e.preventDefault(); sizeTo(step); return; }
+  }
   if (e.key === 'Escape') {
-    if (!pal.hidden) closePalette(); else if (modal.classList.contains('show')) closeModal(); else if (expanded) collapseCard();
+    if (!sizePop.hidden) setSizePop(false);
+    else if (!pal.hidden) closePalette(); else if (modal.classList.contains('show')) closeModal(); else if (expanded) collapseCard();
     setNotch(false); if (document.activeElement === $('#q')) $('#q').blur(); return;
   }
   if (e.altKey && /^[1-9]$/.test(e.key)) { const t = S.tools[+e.key - 1]; if (t) { e.preventDefault(); launchTool(t); } return; }
@@ -754,9 +1121,82 @@ function toggleTheme() {
 }
 $('#themeBtn').addEventListener('click', toggleTheme);
 
+/* ============================== Display size (see fit.js) ============================== */
+const sizePop = $('#sizePop');
+function renderSize({ scale, mode, auto } = UI.state()) {
+  $('#sizeVal').textContent = Math.round(scale * 100) + '%';
+  $('#sizeHint').textContent = mode === 'auto' ? 'auto' : `fit is ${Math.round(auto * 100)}%`;
+  $('#sizeAuto').setAttribute('aria-pressed', mode === 'auto');
+  $('#sizeAuto').textContent = mode === 'auto' ? 'Fitting to this screen' : 'Fit to this screen';
+  $$('.size-step', sizePop).forEach((b) => { b.disabled = +b.dataset.step < 0 ? scale <= UI.MIN : scale >= UI.MAX; });
+  const fx = UI.fx();
+  $$('#fxSeg button').forEach((b) => b.classList.toggle('active', b.dataset.fx === fx.mode));
+  $('#fxHint').textContent = fx.mode === 'auto' ? (fx.lite ? 'using smooth' : 'using full') : '';
+  segInd($('#fxSeg'));
+}
+document.documentElement.addEventListener('fxchange', () => { if (!sizePop.hidden) renderSize(); });
+function setSizePop(open) {
+  sizePop.hidden = !open; $('#sizeBtn').setAttribute('aria-expanded', open);
+  if (open) renderSize();
+}
+function sizeTo(v) {
+  if (v === 'auto') UI.set('auto'); else UI.bump(v);
+  const { scale, mode } = UI.state();
+  if (sizePop.hidden) toast(mode === 'auto' ? `Display size: fit to screen (${Math.round(scale * 100)}%)` : `Display size: ${Math.round(scale * 100)}%`);
+}
+if (window.UI) {
+  UI.onChange((st) => {
+    if (expanded) collapseCard();           // its fixed position was measured at the old scale
+    segIndAll(); fitRanked();
+    if (!sizePop.hidden) renderSize(st);
+  });
+  $('#sizeBtn').addEventListener('click', () => setSizePop(sizePop.hidden));
+  sizePop.addEventListener('click', (e) => {
+    const s = e.target.closest('.size-step'); if (s) UI.bump(+s.dataset.step);
+    if (e.target.closest('#sizeAuto')) UI.set('auto');
+    const f = e.target.closest('[data-fx]');
+    if (f) { UI.setFx(f.dataset.fx); renderSize(); }
+  });
+  document.addEventListener('pointerdown', (e) => { if (!sizePop.hidden && !e.target.closest('.size-wrap')) setSizePop(false); });
+} else $('.size-wrap').hidden = true;
+
 /* ============================== Focus timer ============================== */
 const RING = 2 * Math.PI * 52;
+// Stopwatch mode (Focus card → Stopwatch). Kept in localStorage so it survives closing the tab.
+const W0 = () => ({ run: false, start: 0, acc: 0, laps: [] });
+const W = { get: () => { try { return JSON.parse(localStorage.getItem('nb.watch')) || W0(); } catch { return W0(); } },
+  set: (w) => localStorage.setItem('nb.watch', JSON.stringify(w)) };
+const watchMs = (w) => w.acc + (w.run ? Date.now() - w.start : 0);
+const hms = (ms) => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(x).padStart(2, '0'); };
+const focusMode = () => (localStorage.getItem('nb.focusMode') === 'watch' ? 'watch' : 'timer');
+function renderWatch() {
+  const w = W.get(), ms = watchMs(w), card = $('[data-card="focus"]');
+  roll($('#focusTime'), hms(ms));
+  $('#ringFg').style.strokeDashoffset = (RING * (1 - ((ms / 1000) % 60) / 60)).toFixed(2);   // one lap of the ring per minute
+  const state = w.run ? 'running' : ms ? 'paused' : 'idle';
+  card.dataset.state = state;
+  $('#focusState').textContent = { idle: 'Stopwatch', paused: 'Paused', running: 'Running' }[state];
+  $('#focusStart').textContent = { idle: 'Start', paused: 'Resume', running: 'Pause' }[state];
+  $('#focusReset').textContent = w.run ? 'Lap' : 'Reset';
+  $('#focusNote').textContent = w.laps.length ? '' : (w.run ? 'Lap marks a split.' : 'Counts up. Keeps going if you close this tab.');
+  $('#laps').innerHTML = w.laps.slice(-3).map((l, i, a) => `<li><span>Lap ${w.laps.length - a.length + i + 1}</span><b>${hms(l)}</b></li>`).join('');
+  $('#focusToday').textContent = `${S.focusLog[todayKey()] || 0} min today`;
+  document.title = w.run ? `${hms(ms)} · Stopwatch` : 'New Tab';
+}
+function setFocusMode(m) {
+  localStorage.setItem('nb.focusMode', m);
+  $('[data-card="focus"]').dataset.mode = m;
+  $$('#focusMode button').forEach((x) => x.classList.toggle('active', x.dataset.mode === m)); segInd($('#focusMode'));
+  $('#focusReset').textContent = 'Reset'; $('#laps').innerHTML = '';
+  renderFocus();
+}
+$('#focusMode').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) setFocusMode(b.dataset.mode); });
+// The page clock ticks once a second; a running stopwatch refreshes faster so it never shows a stale second.
+setInterval(() => { if (!document.hidden && focusMode() === 'watch' && W.get().run) renderWatch(); }, 200);
+
 function renderFocus() {
+  if (focusMode() === 'watch') return renderWatch();
   const f = S.focus;
   const total = (f ? f.duration : S.focusPreset) * 6e4;
   const remaining = f ? (f.paused ? f.remaining : Math.max(0, f.endAt - Date.now())) : total;
@@ -769,7 +1209,11 @@ function renderFocus() {
   $('#focusState').textContent = { idle: 'Ready', paused: 'Paused', running: 'Deep work', done: 'Done' }[state];
   $('#focusStart').textContent = { idle: 'Start', paused: 'Resume', running: 'Pause', done: 'Start' }[state];
   $('#focusToday').textContent = `${S.focusLog[todayKey()] || 0} min today`;
-  $('#focusNote').textContent = state === 'running' ? `Ends at ${new Date(f.endAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Notifies you when done, even if this tab is closed.';
+  const blocking = P().block.on && P().block.sites.length;
+  $('#focusNote').textContent = state === 'running'
+    ? `Ends at ${new Date(f.endAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}${blocking ? ` · ${blocking} sites blocked` : ''}`
+    : blocking ? 'Distracting sites are blocked while it runs.' : 'Notifies you when done, even if this tab is closed.';
+  $('#laps').innerHTML = '';
   document.title = state === 'running' ? `${clock} · Focus` : 'New Tab';
 }
 async function startFocus(min = S.focusPreset) {
@@ -780,13 +1224,25 @@ async function startFocus(min = S.focusPreset) {
   toast(`Focus started · ${min} min`);
 }
 $('#focusStart').addEventListener('click', async () => {
+  if (focusMode() === 'watch') {
+    const w = W.get();
+    if (w.run) { w.acc += Date.now() - w.start; w.run = false; } else { w.start = Date.now(); w.run = true; }
+    W.set(w); return renderWatch();
+  }
   const f = S.focus;
   if (!f || (Date.now() >= f.endAt && !f.paused)) return startFocus();
   if (f.paused) { f.endAt = Date.now() + f.remaining; f.paused = false; delete f.remaining; await chrome.alarms.create('focus', { when: f.endAt }); }
   else { f.remaining = Math.max(0, f.endAt - Date.now()); f.paused = true; await chrome.alarms.clear('focus'); }
   await store.set({ focus: f }); renderFocus();
 });
-$('#focusReset').addEventListener('click', async () => { S.focus = null; if (has('alarms')) await chrome.alarms.clear('focus'); await store.set({ focus: null }); renderFocus(); });
+$('#focusReset').addEventListener('click', async () => {
+  if (focusMode() === 'watch') {
+    const w = W.get();
+    if (w.run) { w.laps.push(watchMs(w) - w.laps.reduce((a, b) => a + b, 0)); W.set(w); }   // Lap
+    else W.set(W0());                                                                       // Reset
+    return renderWatch();
+  }
+  S.focus = null; if (has('alarms')) await chrome.alarms.clear('focus'); await store.set({ focus: null }); renderFocus(); });
 $('#focusPresets').addEventListener('click', (e) => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   S.focusPreset = +b.dataset.m; $$('#focusPresets button').forEach((x) => x.classList.toggle('active', x === b));
@@ -795,54 +1251,231 @@ $('#focusPresets').addEventListener('click', (e) => {
 });
 
 /* ============================== To-do ============================== */
+// A task: { text, done, created, due?: 'YYYY-MM-DD', repeat?: 'day' | 'week', pri?: 0 | 1 | 2 }
+// Quick add understands: today, tomorrow (tmr), mon…sun, every day / daily, every week / weekly, ! and !!
+const midnight = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const ymd = (d) => d.toLocaleDateString('en-CA');
+const dayDiff = (s) => Math.round((midnight(new Date(s + 'T00:00')) - midnight()) / DAY);
+const addDays = (s, n) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + n); return ymd(d); };
+const WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+function parseTask(raw) {
+  let text = ` ${raw} `, due = null, repeat = null, pri = 0;
+  const take = (re, fn) => { text = text.replace(re, (...m) => { fn(...m); return ' '; }); };
+  take(/\s(every\s*day|daily)\s/i, () => { repeat = 'day'; due = due || ymd(new Date()); });
+  take(/\s(every\s*week|weekly)\s/i, () => { repeat = 'week'; due = due || ymd(new Date()); });
+  take(/\s(today|tonight)\s/i, () => { due = ymd(new Date()); });
+  take(/\s(tomorrow|tmr|tmrw)\s/i, () => { due = addDays(ymd(new Date()), 1); });
+  take(/\s(?:on\s+|next\s+)?(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s/i, (_, d) => {
+    const want = WD.indexOf(d.slice(0, 3).toLowerCase()), now = new Date().getDay();
+    due = addDays(ymd(new Date()), ((want - now + 7) % 7) || 7);
+  });
+  take(/\s(!{1,3})\s/, (_, b) => { pri = Math.min(2, b.length); });
+  text = text.replace(/\s+/g, ' ').trim();
+  return { text: text || raw.trim(), due, repeat, pri };
+}
+function dueLabel(s) {
+  const n = dayDiff(s);
+  if (n < -1) return [`${-n}d overdue`, 'late'];
+  if (n === -1) return ['Yesterday', 'late'];
+  if (n === 0) return ['Today', 'now'];
+  if (n === 1) return ['Tomorrow', ''];
+  if (n < 7) return [new Date(s + 'T00:00').toLocaleDateString(undefined, { weekday: 'short' }), ''];
+  return [new Date(s + 'T00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), ''];
+}
+const todoView = () => $('[data-card="todo"]:not(.ghost)').dataset.view;
+function visibleTodos() {
+  const today = todoView() === 'today';
+  return S.todos.filter((t) => !today || (t.due && dayDiff(t.due) <= 0) || (t.done && t.doneOn === todayKey()))
+    .sort((a, b) => (a.done - b.done) || ((a.due ? dayDiff(a.due) : 99) - (b.due ? dayDiff(b.due) : 99)) || ((b.pri || 0) - (a.pri || 0)) || (b.created - a.created));
+}
 function renderTodos() {
-  const open = S.todos.filter((t) => !t.done).length;
-  $('#todoCount').textContent = `${open} open`;
-  $('#todos').innerHTML = S.todos.map((t, i) => `
-    <li class="${t.done ? 'done' : ''}" data-k="${t.created || i}" style="animation-delay:${i * 25}ms">
-      <input type="checkbox" class="check" data-i="${i}" ${t.done ? 'checked' : ''} aria-label="Done">
-      <span>${esc(t.text)}</span><button class="mini-x" data-del="${i}" title="Delete" aria-label="Delete">✕</button>
-    </li>`).join('') || '<p class="empty">Add the one thing that matters today.</p>';
+  const open = S.todos.filter((t) => !t.done), view = todoView();
+  const dueToday = open.filter((t) => t.due && dayDiff(t.due) <= 0).length;
+  $('#todoCount').textContent = view === 'dates' ? `${S.dates.filter((d) => dayDiff(d.date) >= 0).length} coming up` : view === 'today' ? `${dueToday} due` : `${open.length} open`;
+  const list = visibleTodos();
+  $('#todos').innerHTML = list.map((t, i) => {
+    const [lab, cls] = t.due ? dueLabel(t.due) : ['', ''];
+    return `<li class="${t.done ? 'done' : ''} pri${t.pri || 0}" data-k="${t.created}" style="animation-delay:${i * 25}ms">
+      <input type="checkbox" class="check" data-k="${t.created}" ${t.done ? 'checked' : ''} aria-label="Done">
+      <span>${esc(t.text)}</span>
+      <button class="pri-dot" data-pri="${t.created}" title="Priority: ${['none', 'high', 'urgent'][t.pri || 0]} (click to change)" aria-label="Priority"></button>
+      ${t.repeat ? `<span class="chip rep" title="Repeats every ${t.repeat}">↻ ${t.repeat === 'day' ? 'daily' : 'weekly'}</span>` : ''}
+      <button class="chip due ${cls} ${t.due ? '' : 'add'}" data-due="${t.created}" title="${t.due ? 'Change date' : 'Add a date'}">${t.due ? lab : '+ date'}</button>
+      <button class="mini-x" data-del="${t.created}" title="Delete" aria-label="Delete">✕</button>
+    </li>`;
+  }).join('') || `<p class="empty">${view === 'today' ? 'Nothing due today.' : 'Add the one thing that matters today.'}</p>`;
   countUp($('#kDone'), S.doneLog[todayKey()] || 0);
   renderSummary();
 }
+const byKey = (k) => S.todos.find((t) => String(t.created) === String(k));
 const saveTodos = () => { store.set({ todos: S.todos, doneLog: S.doneLog }); renderTodos(); buildBrief(); };
-function addTodo(text) { S.todos.unshift({ text, done: false, created: Date.now() }); saveTodos(); }
-function setDone(i, done) {
-  const t = S.todos[i]; if (!t || t.done === done) return;
-  t.done = done; const k = todayKey(); S.doneLog[k] = Math.max(0, (S.doneLog[k] || 0) + (done ? 1 : -1));
-  // Let the strike-through play, then glide finished tasks to the bottom (FLIP).
-  $(`#todos li[data-k="${t.created || i}"]`)?.classList.toggle('done', done);
+function addTodo(raw) { S.todos.unshift({ ...parseTask(raw), done: false, created: Date.now() }); saveTodos(); }
+function glideTodos(change) {
+  const before = new Map($$('#todos li').map((li) => [li.dataset.k, li.getBoundingClientRect().top]));
+  change();
+  $$('#todos li').forEach((li) => {
+    li.style.animation = 'none';
+    const dy = ((before.get(li.dataset.k) ?? li.getBoundingClientRect().top) - li.getBoundingClientRect().top) / Z();
+    if (dy && !REDUCED) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  });
+}
+function setDone(k, done) {
+  const t = byKey(k); if (!t || t.done === done) return;
+  const day = todayKey(); S.doneLog[day] = Math.max(0, (S.doneLog[day] || 0) + (done ? 1 : -1));
+  $(`#todos li[data-k="${t.created}"]`)?.classList.toggle('done', done);
+  if (done && t.repeat) {
+    // A repeating task rolls forward instead of staying done.
+    const step = t.repeat === 'week' ? 7 : 1;
+    let next = addDays(t.due || ymd(new Date()), step);
+    while (dayDiff(next) < 1) next = addDays(next, step);
+    setTimeout(() => { glideTodos(() => { t.due = next; saveTodos(); }); toast(`Done · next ${dueLabel(next)[0].toLowerCase()}`); }, 650);
+    store.set({ doneLog: S.doneLog });
+    return;
+  }
+  t.done = done; t.doneOn = done ? day : undefined;
   clearTimeout(setDone.t);
-  setDone.t = setTimeout(() => {
-    const before = new Map($$('#todos li').map((li) => [li.dataset.k, li.getBoundingClientRect().top]));
-    S.todos.sort((a, b) => a.done - b.done);
-    saveTodos();
-    $$('#todos li').forEach((li) => {
-      li.style.animation = 'none';
-      const dy = (before.get(li.dataset.k) ?? li.getBoundingClientRect().top) - li.getBoundingClientRect().top;
-      if (dy && !REDUCED) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    });
-  }, 650);
+  setDone.t = setTimeout(() => glideTodos(saveTodos), 650);   // let the strike-through play, then glide to the bottom
 }
 $('#todoForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#todoInput').value.trim(); if (v) { addTodo(v); $('#todoInput').value = ''; } });
+// One hidden date picker serves every task's date chip.
+const duePicker = Object.assign(document.createElement('input'), { type: 'date', className: 'due-picker', tabIndex: -1 });
+document.body.appendChild(duePicker);
+duePicker.addEventListener('change', () => { const t = byKey(duePicker.dataset.k); if (!t) return; t.due = duePicker.value || null; if (!t.due) t.repeat = null; saveTodos(); });
 $('#todos').addEventListener('click', (e) => {
   const del = e.target.closest('[data-del]');
-  if (del) { S.todos.splice(+del.dataset.del, 1); saveTodos(); return; }
-  if (e.target.matches('.check')) { if (e.target.checked) burst(e.clientX, e.clientY); setDone(+e.target.dataset.i, e.target.checked); }
+  if (del) {
+    const i = S.todos.indexOf(byKey(del.dataset.del)), [t] = S.todos.splice(i, 1); saveTodos();
+    toast('Task deleted', { label: 'Undo', run: () => { S.todos.splice(i, 0, t); saveTodos(); } }); return;
+  }
+  const p = e.target.closest('[data-pri]');
+  if (p) { const t = byKey(p.dataset.pri); t.pri = ((t.pri || 0) + 1) % 3; saveTodos(); return; }
+  const d = e.target.closest('[data-due]');
+  if (d) {
+    const t = byKey(d.dataset.due), r = d.getBoundingClientRect(), z = Z();
+    Object.assign(duePicker.style, { left: r.left / z + 'px', top: r.bottom / z + 'px' });
+    duePicker.dataset.k = t.created; duePicker.value = t.due || ymd(new Date());
+    try { duePicker.showPicker(); } catch { duePicker.focus(); }
+    return;
+  }
+  if (e.target.matches('.check')) { if (e.target.checked) burst(e.clientX, e.clientY); setDone(e.target.dataset.k, e.target.checked); }
+});
+$('#todoSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  $('[data-card="todo"]').dataset.view = b.dataset.v;
+  $$('#todoSeg button').forEach((x) => x.classList.toggle('active', x === b)); segInd($('#todoSeg'));
+  renderTodos();
+  if (b.dataset.v === 'dates') { renderDates(); setTimeout(() => $('#dateName').focus(), 50); }
 });
 
-/* ============================== Notes ============================== */
+/* ---------- Dates: countdowns to things coming up ---------- */
+function renderDates() {
+  const list = [...S.dates].sort((a, b) => (dayDiff(a.date) < 0) - (dayDiff(b.date) < 0) || dayDiff(a.date) - dayDiff(b.date));
+  $('#dates').innerHTML = list.map((d) => {
+    const n = dayDiff(d.date), past = n < 0;
+    const big = n === 0 ? 'Today' : n === 1 ? '1 day' : `${Math.abs(n)} days`;
+    return `<li class="${past ? 'past' : n <= 1 ? 'soon' : ''}"><b>${big}</b>
+      <span class="t-main"><span class="t-title">${esc(d.name)}</span><span class="t-sub">${past ? 'ago · ' : n > 1 ? 'to go · ' : ''}${new Date(d.date + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span></span>
+      <button class="mini-x" data-deldate="${d.id}" title="Delete" aria-label="Delete">✕</button></li>`;
+  }).join('') || '<p class="empty">Exams, trips, birthdays, deadlines: add a date and see the days count down.</p>';
+}
+const saveDates = () => { store.set({ dates: S.dates }); renderDates(); renderTodos(); buildBrief(); };
+$('#dateForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#dateName').value.trim(), date = $('#dateWhen').value;
+  if (!name || !date) { (name ? $('#dateWhen') : $('#dateName')).focus(); return; }
+  S.dates.push({ id: Date.now(), name, date }); saveDates();
+  $('#dateName').value = ''; $('#dateWhen').value = '';
+});
+$('#dates').addEventListener('click', (e) => {
+  const x = e.target.closest('[data-deldate]'); if (!x) return;
+  const i = S.dates.findIndex((d) => String(d.id) === x.dataset.deldate), [d] = S.dates.splice(i, 1); saveDates();
+  toast(`Deleted “${d.name}”`, { label: 'Undo', run: () => { S.dates.splice(i, 0, d); saveDates(); } });
+});
+
+/* ============================== Notes: pages with light formatting ============================== */
+// Pages: [{ id, html, pinned }]. The editor is contenteditable; stored HTML is cleaned to a small set
+// of tags on the way in and out, so pasted or synced content can never carry scripts or styles.
+const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'BR', 'DIV', 'P']);
+function cleanHTML(html) {
+  const doc = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
+  const walk = (node) => {
+    for (const el of [...node.children]) {
+      if (/^(SCRIPT|STYLE|TEMPLATE|IFRAME|OBJECT|EMBED|SVG|MATH|NOSCRIPT|TITLE|HEAD|META|LINK)$/.test(el.tagName)) { el.remove(); continue; }   // drop with contents
+      walk(el);
+      if (!ALLOWED.has(el.tagName)) { el.replaceWith(...el.childNodes); continue; }                                                         // unwrap, keep text
+      const keep = el.tagName === 'UL' && el.classList.contains('chk') ? 'chk' : el.tagName === 'LI' && el.classList.contains('on') ? 'on' : '';
+      for (const a of [...el.attributes]) el.removeAttribute(a.name);
+      if (keep) el.className = keep;
+    }
+  };
+  const root = doc.body.firstElementChild; walk(root);
+  return root.innerHTML;
+}
+const editor = $('#notes');
+const curPage = () => S.pages.find((p) => p.id === S.page) || S.pages[0];
+// Title = first line. (innerText on a detached element ignores line breaks, so split on block tags instead.)
+const pageTitle = (p) => {
+  const text = new DOMParser().parseFromString((p.html || '').replace(/<(br|div|p|li|ul|ol)\b[^>]*>/gi, '\n$&'), 'text/html').body.textContent;
+  return text.split('\n').map((s) => s.trim()).find(Boolean)?.slice(0, 22) || 'Untitled';
+};
+function renderPages() {
+  const order = [...S.pages].sort((a, b) => (b.pinned || 0) - (a.pinned || 0));
+  $('#pages').innerHTML = order.map((p) => `<button class="pg ${p.id === S.page ? 'on' : ''} ${p.pinned ? 'pinned' : ''}" data-pg="${p.id}" title="${esc(pageTitle(p))}">${p.pinned ? '<i>⌖</i>' : ''}${esc(pageTitle(p))}</button>`).join('')
+    + '<button class="pg add" data-pg="new" title="New page">+</button>';
+  $('.nb-btn[data-cmd="pin"]').classList.toggle('on', !!curPage()?.pinned);
+}
+function openPage(id) {
+  S.page = id; localStorage.setItem('nb.page', id);
+  editor.innerHTML = curPage()?.html || '';
+  renderPages(); noteMeta('saved');
+}
 let noteTimer;
-// Header shows a live word count with a status dot: pulsing orange while saving, green when saved.
 function noteMeta(state) {
-  const words = ($('#notes').value.match(/\S+/g) || []).length;
+  const words = (editor.innerText.match(/\S+/g) || []).length;
   $('#savedTag').className = `meta note-${state}`;
   $('#savedTag').innerHTML = `<i class="sv-dot"></i>${words} word${words === 1 ? '' : 's'} · ${state}`;
 }
-$('#notes').addEventListener('input', () => {
+const savePages = () => store.set({ pages: S.pages });
+editor.addEventListener('input', () => {
   noteMeta('saving'); clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => { store.set({ notes: $('#notes').value }); noteMeta('saved'); }, 400);
+  noteTimer = setTimeout(() => {
+    const p = curPage(); if (!p) return;
+    p.html = cleanHTML(editor.innerHTML); savePages(); noteMeta('saved');
+    const chip = $(`.pg[data-pg="${p.id}"]`); if (chip && !chip.querySelector('i')) chip.textContent = pageTitle(p);
+  }, 400);
+});
+// Paste as plain text: no fonts, colours or scripts from other pages.
+editor.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
+// Checklist items toggle when their box (left edge) is clicked.
+editor.addEventListener('click', (e) => {
+  const li = e.target.closest('ul.chk > li'); if (!li) return;
+  if ((e.clientX - li.getBoundingClientRect().left) / Z() < 22) { li.classList.toggle('on'); editor.dispatchEvent(new Event('input')); }
+});
+$('.note-bar').addEventListener('mousedown', (e) => { if (e.target.closest('.nb-btn')) e.preventDefault(); });   // keep the text selection
+$('.note-bar').addEventListener('click', (e) => {
+  const pg = e.target.closest('[data-pg]');
+  if (pg) {
+    if (pg.dataset.pg === 'new') { const p = { id: Date.now(), html: '' }; S.pages.push(p); savePages(); openPage(p.id); editor.focus(); }
+    else openPage(+pg.dataset.pg);
+    return;
+  }
+  const b = e.target.closest('.nb-btn'); if (!b) return;
+  const cmd = b.dataset.cmd;
+  if (cmd === 'pin') { const p = curPage(); p.pinned = !p.pinned; savePages(); renderPages(); return; }
+  if (cmd === 'delete') {
+    const p = curPage(), i = S.pages.indexOf(p);
+    if (S.pages.length === 1) { const old = p.html; p.html = ''; editor.innerHTML = ''; savePages(); noteMeta('saved'); renderPages(); toast('Page cleared', { label: 'Undo', run: () => { p.html = old; savePages(); openPage(p.id); } }); return; }
+    S.pages.splice(i, 1); savePages(); openPage(S.pages[Math.max(0, i - 1)].id);
+    toast('Page deleted', { label: 'Undo', run: () => { S.pages.splice(i, 0, p); savePages(); openPage(p.id); } });
+    return;
+  }
+  editor.focus();
+  if (cmd === 'check') {
+    document.execCommand('insertUnorderedList');
+    const sel = getSelection(), ul = (sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement)?.closest('ul');
+    if (ul && editor.contains(ul)) ul.classList.toggle('chk');
+  } else document.execCommand(cmd);
+  editor.dispatchEvent(new Event('input'));
 });
 
 /* ============================== Workspaces ============================== */
@@ -909,7 +1542,7 @@ $('#tabsSeg').addEventListener('click', (e) => {
   segInd($('#tabsSeg'));
   $('#closeDupesBtn').hidden = b.dataset.v !== 'open' || !dupeGroups().length;
   // Crossfade the list that comes into view.
-  const list = b.dataset.v === 'open' ? $('#tabsList') : $('#closed');
+  const list = { open: $('#tabsList'), later: $('#laterList'), closed: $('#closed') }[b.dataset.v];
   if (!REDUCED) list.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
 });
 $('#closed').addEventListener('click', (e) => { const b = e.target.closest('[data-sid]'); if (b) chrome.sessions.restore(b.dataset.sid); });
@@ -950,8 +1583,13 @@ function buildBrief() {
     id: 'todo-' + t.created, kicker: 'To-do', title: t.text.length > 60 ? t.text.slice(0, 58) + '…' : t.text,
     text: t.created ? `On your list for ${ago(t.created)}. Done, or push it down?` : 'Done, or push it down?',
     meta: [], no: 'Snooze', yes: 'Mark done',
-    run: () => setDone(S.todos.indexOf(t), true),
+    run: () => setDone(t.created, true),
     skip: () => { S.todos.splice(S.todos.indexOf(t), 1); S.todos.push(t); saveTodos(); },
+  });
+  for (const dt of S.dates.filter((x) => [0, 1].includes(dayDiff(x.date)))) items.push({
+    id: `date-${dt.id}-${dt.date}-${dayDiff(dt.date)}`, kicker: 'Coming up', title: `${dt.name} is ${dayDiff(dt.date) ? 'tomorrow' : 'today'}`,
+    text: 'From your Dates list. Add a task so it gets done, or just keep it in mind.',
+    meta: [], no: 'Okay', yes: 'Add a task', run: () => addTodo(`${dt.name} ${dayDiff(dt.date) ? 'tomorrow' : 'today'} !`),
   });
   if (!S.focus && !(S.focusLog[todayKey()] > 0) && new Date().getHours() >= 8 && has('alarms')) items.push({
     id: 'focus', kicker: 'Focus', title: 'No deep work yet today',
@@ -993,6 +1631,15 @@ $('#notchYes').addEventListener('click', (e) => answer(true, e));
 $('#notchNo').addEventListener('click', (e) => answer(false, e));
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#notch')) setNotch(false); });
 
+/* ============================== Preferences changed (Customize panel, or another PC via sync) ============================== */
+Prefs.on(() => {
+  if (expanded) collapseCard();
+  renderQuick(); renderPresets(); applyTitles(false); renderEmail();
+  zonesDirty = true; $('#tWords').dataset.v = ''; $('#tFlip').dataset.v = ''; $('#tHM').dataset.v = '';
+  renderTime(new Date()); renderFocus();
+  requestAnimationFrame(() => { segIndAll(); fitRanked(); });
+});
+
 /* ============================== Storage sync ============================== */
 chrome.storage.onChanged.addListener((ch) => {
   if (ch.focus) { S.focus = ch.focus.newValue || null; renderFocus(); }
@@ -1001,20 +1648,25 @@ chrome.storage.onChanged.addListener((ch) => {
 
 /* ============================== Boot ============================== */
 (async function init() {
-  $$('[data-fav]').forEach((img) => { img.src = fav(img.dataset.fav); });
+  renderQuick(); renderPresets(); loadEmail();
   tick(); setInterval(tick, 1000);
 
-  const d = await store.get(['tools', 'toolsVersion', 'notes', 'todos', 'doneLog', 'name', 'workspaces', 'focus', 'focusLog']);
-  // Older versions saved the placeholder "there" as the name; treat that as unset.
+  const d = await store.get(['tools', 'toolsVersion', 'notes', 'pages', 'todos', 'dates', 'later', 'doneLog', 'name', 'workspaces', 'focus', 'focusLog']);
   // No name saved yet: show a neutral default. Click the name on the page to set your own (stored locally only).
   nameEl.textContent = d.name || 'there';
   encrypt(nameEl, nameEl.textContent, 1100);
-  $('#notes').value = d.notes || '';
-  noteMeta('saved');
+  // Notes: older versions kept one plain-text note; it becomes the first page.
+  S.pages = (d.pages || []).map((p) => ({ ...p, html: cleanHTML(p.html) }));
+  if (!S.pages.length) S.pages = [{ id: 1, html: esc(d.notes || '').replace(/\n/g, '<br>') }];
+  openPage(+localStorage.getItem('nb.page') && S.pages.some((p) => p.id === +localStorage.getItem('nb.page')) ? +localStorage.getItem('nb.page') : S.pages[0].id);
   requestAnimationFrame(segIndAll); document.fonts?.ready.then(segIndAll);
-  S.todos = d.todos || []; S.doneLog = d.doneLog || {}; S.workspaces = d.workspaces || [];
+  S.todos = (d.todos || []).map((t, i) => ({ ...t, created: t.created || Date.now() - i }));
+  S.dates = d.dates || []; S.later = d.later || [];
+  S.doneLog = d.doneLog || {}; S.workspaces = d.workspaces || [];
   S.focus = d.focus || null; S.focusLog = d.focusLog || {};
-  renderTodos(); renderWs(); renderFocus();
+  $('[data-card="focus"]').dataset.mode = focusMode();
+  $$('#focusMode button').forEach((x) => x.classList.toggle('active', x.dataset.mode === focusMode()));
+  renderTodos(); renderDates(); renderLater(); renderWs(); renderFocus();
 
   const [top] = await Promise.all([loadHistory().catch(() => []), loadTabs().catch(() => {}), loadClosed().catch(() => {})]);
 

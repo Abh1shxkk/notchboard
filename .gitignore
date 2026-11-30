@@ -6,3 +6,5 @@
 Thumbs.db
 .vscode/
 *.zip
+# ...except the download served by GitHub Pages
+!docs/notchboard.zip

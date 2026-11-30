@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="30" fill="#151513"/>
-  <rect x="20" y="20" width="52" height="40" rx="9" fill="#ff5b1f"/>
-  <rect x="80" y="20" width="28" height="40" rx="9" fill="#efeee9"/>
-  <rect x="20" y="68" width="28" height="40" rx="9" fill="#efeee9"/>
-  <rect x="56" y="68" width="52" height="40" rx="9" fill="#efeee9"/>
+  <rect width="128" height="128" rx="30" fill="#14130f"/>
+  <!-- the notch -->
+  <rect x="38" y="15" width="52" height="16" rx="8" fill="#f3f1ea"/>
+  <circle cx="48" cy="23" r="3.4" fill="#ff5b1f"/>
+  <!-- the board -->
+  <rect x="18" y="41" width="52" height="69" rx="11" fill="#ff5b1f"/>
+  <rect x="78" y="41" width="32" height="30" rx="10" fill="#f3f1ea"/>
+  <rect x="78" y="80" width="32" height="30" rx="10" fill="#f3f1ea" fill-opacity=".55"/>
 </svg>
