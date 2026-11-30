@@ -240,16 +240,9 @@ svg.defs { position: absolute; width: 0; height: 0; }
   background: color-mix(in srgb, var(--card) 90%, var(--bg)) !important;
   -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; pointer-events: none;
 }
-/* Curved genie strips, built while a card is open. They sit exactly over the card at near-zero opacity
-   on their own GPU layers, so the browser paints them ahead of time (while you're reading the card).
-   Closing then only flips opacity and animates transforms: no paint on the first frame. */
-.genie-layer { position: fixed; inset: 0; z-index: 85; pointer-events: none; opacity: .001; contain: layout style; }
-.genie-layer.run { opacity: 1; }
-.genie-band { position: fixed; overflow: hidden; transform-origin: 0 0; backface-visibility: hidden; contain: layout paint; will-change: transform, opacity; }
-.genie-card {
-  position: absolute; left: 0; margin: 0; animation: none !important; transition: none !important;
-  background: color-mix(in srgb, var(--card) 90%, var(--bg)); box-shadow: none;
-}
+/* The macOS genie is drawn on this canvas: a snapshot of the card, painted one screen row at a time
+   along the funnel (app.js, GenieShot). */
+.genie-canvas { position: fixed; inset: 0; z-index: 85; pointer-events: none; }
 .scrim.closing { backdrop-filter: none; -webkit-backdrop-filter: none; transition-duration: .3s; }
 .card.ghost { animation: none; opacity: .45; pointer-events: none; transition: opacity .25s; }
 .card.ghost.back { opacity: 1; }

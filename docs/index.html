@@ -16,7 +16,7 @@
   <meta name="theme-color" content="#14130f">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Rubik+Wet+Paint&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
     :root {
       --paper: #f7f4ee; --card: #fffdf9; --ink: #17150f; --ink2: #4a473f; --muted: #837f74;
@@ -188,37 +188,33 @@
     .hint { margin-top: 14px; min-height: 1.6em; font: 500 12px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
     .hint b { color: var(--ink); font-weight: 500; }
 
-    /* ---------- Back to top: a spray-painted graffiti tag ---------- */
-    .tag { --tag: var(--accent); position: fixed; right: clamp(14px, 2.4vw, 30px); bottom: clamp(14px, 2.4vw, 30px); z-index: 60; width: 96px; height: 112px; padding: 0; border: 0; background: none;
-      -webkit-tap-highlight-color: transparent; opacity: 0; pointer-events: none; transform: translateY(40px) scale(.3) rotate(-35deg); transition: opacity .3s, transform .55s var(--spring); }
+    /* ---------- Back to top: a small notch, the same black pill as the nav ---------- */
+    .tag { --tag: var(--accent); position: fixed; right: clamp(14px, 2.4vw, 30px); bottom: clamp(14px, 2.4vw, 30px); z-index: 60; display: flex; align-items: center; height: 46px; padding: 0 6px; border: 0; border-radius: 23px;
+      background: #0e0e0d; color: #f3f2ee; box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 16px 40px -18px rgba(0,0,0,.6); -webkit-tap-highlight-color: transparent;
+      opacity: 0; pointer-events: none; transform: translateY(24px) scale(.6); transition: opacity .3s, transform .5s var(--spring); }
     .tag.show { opacity: 1; pointer-events: auto; transform: none; }
-    .tag:focus-visible { outline: none; } .tag:focus-visible .blob { stroke: var(--ink); stroke-width: 3; }
-    .tag .inner { position: absolute; inset: 0; transition: transform .35s var(--spring); }
-    .tag svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-    .tag .blob, .tag .drip, .tag .drop { fill: var(--tag); transition: fill .6s; }
-    .tag .paint { transform-box: fill-box; transform-origin: 50% 40%; transition: transform .4s var(--spring); }
-    .tag .drip { transform-box: fill-box; transform-origin: 50% 0; animation: drip var(--dt, 3s) ease-in-out var(--dd, 0s) infinite alternate; }
-    @keyframes drip { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
-    .tag .drop { transform-box: fill-box; transform-origin: center; animation: fall 3.6s cubic-bezier(.55, 0, .9, .4) var(--dd, 0s) infinite; }
-    @keyframes fall { 0%, 55% { transform: translateY(0) scale(0); opacity: 0; } 62% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(38px) scale(.7, 1.3); opacity: 0; } }
-    .tag .mist circle { fill: var(--tag); transition: fill .6s; transform-box: fill-box; transform-origin: center; animation: speck .45s var(--spring) var(--d) backwards; }
-    @keyframes speck { from { transform: scale(0); opacity: 0; } }
-    .tag .track { fill: none; stroke: var(--line2); stroke-width: 3; }
-    .tag .ring { fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: var(--off, 100); transform: rotate(-90deg); }
-    .tag .arrow { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--spring); }
-    .tag .word { position: absolute; left: -12px; bottom: 6px; font: 400 25px/1 "Rubik Wet Paint", var(--serif); color: var(--paper); letter-spacing: .02em; transform: rotate(-12deg);
-      text-shadow: 2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 3px 4px 0 color-mix(in srgb, var(--ink) 30%, transparent); pointer-events: none; transition: transform .4s var(--spring); }
-    .tag:hover .paint { transform: scale(1.08) rotate(-6deg); }
+    .tag .lbl { overflow: hidden; max-width: 0; opacity: 0; white-space: nowrap; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: rgba(243,242,238,.8);
+      transition: max-width .55s var(--spring), opacity .25s, padding .55s var(--spring); }
+    .tag:hover .lbl, .tag:focus-visible .lbl { max-width: 130px; opacity: 1; padding: 0 10px 0 9px; }
+    .tag .dial { position: relative; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.1); overflow: hidden; }
+    .tag .dial::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--tag); transform: translateY(101%); transition: transform .45s var(--ease), background .6s; }
+    .tag:hover .dial::before { transform: none; }
+    .tag .ringsvg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+    .tag .track { fill: none; stroke: rgba(255,255,255,.14); stroke-width: 2.4; }
+    .tag .ring { fill: none; stroke: var(--tag); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: var(--off, 100); transition: stroke .6s; }
+    .tag:hover .ring { stroke: rgba(255,255,255,.9); }
+    .tag .arrow { position: relative; }
     .tag:hover .arrow { animation: nudge .7s var(--ease) infinite; }
-    @keyframes nudge { 50% { transform: translateY(-5px); } }
-    .tag:hover .word { transform: rotate(-4deg) scale(1.12) translate(-2px, -3px); }
-    .tag:hover .drip { --dt: .9s; }
-    .tag:active .inner { transform: scale(1.08, .86) translateY(6px); transition-duration: .12s; }
-    .tag.wobble .inner { animation: wob .5s var(--ease); }
-    @keyframes wob { 25% { transform: rotate(-9deg); } 60% { transform: rotate(6deg); } }
-    .spray { position: fixed; z-index: 61; width: var(--r); height: var(--r); margin: calc(var(--r) / -2); border-radius: 50%; background: var(--c); pointer-events: none; }
-    @media (max-width: 560px) { .tag { width: 76px; height: 89px; } .tag .word { font-size: 20px; } }
-    @media (prefers-reduced-motion: reduce) { .tag .drip, .tag .drop, .tag:hover .arrow { animation: none; } .tag .drop { opacity: 0; } }
+    @keyframes nudge { 50% { transform: translateY(-3px); } }
+    .tag:active { transform: scale(.94); transition-duration: .12s; }
+    /* the graffiti touch: one drip of the section's colour running off the dial */
+    .tag .drip { position: absolute; right: 21px; top: 38px; width: 4px; height: 13px; border-radius: 0 0 2px 2px; background: var(--tag); transform-origin: 50% 0; transition: background .6s;
+      animation: drip 3.4s ease-in-out infinite alternate; pointer-events: none; }
+    .tag .drip::after { content: ""; position: absolute; left: 50%; top: 100%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: inherit; animation: fall 3.4s cubic-bezier(.55, 0, .9, .4) infinite; }
+    @keyframes drip { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+    @keyframes fall { 0%, 55% { transform: translateY(-3px) scale(.4); opacity: 0; } 62% { transform: translateY(-1px) scale(1); opacity: 1; } 100% { transform: translateY(26px) scale(.8, 1.2); opacity: 0; } }
+    .bit { position: fixed; z-index: 61; width: 9px; height: 9px; margin: -4.5px; border-radius: 2px; background: var(--c); pointer-events: none; }
+    @media (prefers-reduced-motion: reduce) { .tag .drip, .tag .drip::after, .tag:hover .arrow { animation: none; } .tag .drip::after { opacity: 0; } }
 
     /* ---------- Features (sticky picture, scrolling list) ---------- */
     .feats { display: grid; grid-template-columns: .9fr 1.25fr; gap: clamp(24px, 5vw, 70px); margin-top: 50px; }
@@ -329,7 +325,7 @@
       <svg class="moon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="currentColor"/></svg>
       <svg class="sun" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
-    <a class="get" href="notchboard.zip?v=20261130" download>Download
+    <a class="get" href="notchboard.zip?v=20261130b" download>Download
       <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
   </nav>
 
@@ -341,10 +337,10 @@
       <h1 aria-label="Your new tab, finally useful."><span class="w" style="--i:0">Your</span> <span class="w" style="--i:1">new</span> <span class="w" style="--i:2">tab,</span><br><em><span class="w" style="--i:3">finally</span> <span class="w" style="--i:4">useful.</span></em></h1>
       <p class="sub">Your tools, tabs, focus timer and to-dos on one calm screen. Private by design, and yours to customize.</p>
       <div class="cta">
-        <a class="btn primary magnet" id="download" href="notchboard.zip?v=20261130" download>Download ZIP <span class="arr"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v13m0 0-5-5m5 5 5-5M6 21h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a>
+        <a class="btn primary magnet" id="download" href="notchboard.zip?v=20261130b" download>Download ZIP <span class="arr"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v13m0 0-5-5m5 5 5-5M6 21h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a>
         <a class="btn plain" href="#install">How to install</a>
       </div>
-      <ul class="facts"><li><b>94 KB</b> download</li><li><b>0</b> accounts</li><li><b>0</b> trackers</li><li>Works <b>offline</b></li></ul>
+      <ul class="facts"><li><b>95 KB</b> download</li><li><b>0</b> accounts</li><li><b>0</b> trackers</li><li>Works <b>offline</b></li></ul>
 
       <div class="stage">
         <div class="shot" id="shot">
@@ -441,31 +437,19 @@
     <footer>
       <div class="pad end rv">
         <h2>Open a <em>better</em> tab.</h2>
-        <div class="cta"><a class="btn primary magnet" href="notchboard.zip?v=20261130" download>Download Notchboard <span class="arr"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v13m0 0-5-5m5 5 5-5M6 21h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></div>
+        <div class="cta"><a class="btn primary magnet" href="notchboard.zip?v=20261130b" download>Download Notchboard <span class="arr"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v13m0 0-5-5m5 5 5-5M6 21h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></a></div>
       </div>
       <div class="foot"><span class="brand"><img src="assets/icon32.png" width="20" height="20" alt="">Notchboard 3.3 · Free</span><span>Code on <a href="https://github.com/Abh1shxkk/notchboard">GitHub</a> · Made by <a href="https://github.com/Abh1shxkk">Abh1shxkk</a></span></div>
     </footer>
   </div>
 
-  <button class="tag" id="toTop" aria-label="Back to top" title="Back to top">
-    <span class="inner">
-      <svg viewBox="-56 -56 112 131" aria-hidden="true">
-        <defs><filter id="sprayed" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
-        <g class="mist" id="tagMist"></g>
-        <g class="paint" filter="url(#sprayed)">
-          <circle class="blob" r="33"/>
-          <rect class="drip" x="-19" y="16" width="7" height="34" rx="3.5" style="--dt:3.4s"/>
-          <rect class="drip" x="7" y="20" width="6" height="44" rx="3" style="--dt:4.2s;--dd:-1.5s"/>
-          <rect class="drip" x="20" y="10" width="5" height="22" rx="2.5" style="--dt:2.6s;--dd:-.8s"/>
-          <circle class="drop" cx="10" cy="64" r="3.4" style="--dd:.6s"/>
-          <circle class="drop" cx="-15.5" cy="50" r="3" style="--dd:2.2s"/>
-        </g>
-        <circle class="track" r="45"/>
-        <circle class="ring" r="45" pathLength="100" filter="url(#sprayed)"/>
-        <path class="arrow" d="M0 14V-13M-12 -1 0-13 12-1"/>
-      </svg>
-      <span class="word">top!</span>
+  <button class="tag" id="toTop" aria-label="Back to top">
+    <span class="lbl" aria-hidden="true">Back to top</span>
+    <span class="dial">
+      <svg class="ringsvg" viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="16"/><circle class="ring" cx="18" cy="18" r="16" pathLength="100"/></svg>
+      <svg class="arrow" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </span>
+    <i class="drip" aria-hidden="true"></i>
   </button>
 
 <script>
@@ -637,7 +621,8 @@ function stepF() {
   fCur += Math.sign(fTo - fCur); showF(fCur);
   fStep = setTimeout(stepF, fCur === fTo ? 0 : 130);
 }
-fs.forEach((f, i) => { f.addEventListener('pointerenter', () => goF(i, true)); f.addEventListener('focus', () => goF(i, true)); f.addEventListener('click', () => goF(i, true)); });
+let fGlide = 0;   // set while the wheel glide below is moving the page (the list slides under a still pointer)
+fs.forEach((f, i) => { f.addEventListener('pointerenter', () => { if (!fGlide) goF(i, true); }); f.addEventListener('focus', () => goF(i, true)); f.addEventListener('click', () => goF(i, true)); });
 let fraf = 0;
 function trackF() {
   const line = innerHeight * .5, first = fs[0].getBoundingClientRect(), last = fs[fs.length - 1].getBoundingClientRect();
@@ -649,21 +634,48 @@ function trackF() {
 addEventListener('scroll', () => { fraf ||= requestAnimationFrame(() => { fraf = 0; trackF(); }); }, { passive: true });
 trackF();
 
-/* Back to top: a spray-painted tag. It sprays on once you're a screen down, the ring is your scroll
-   progress, the paint takes the colour of the section you're in, and a click bursts paint and launches. */
+/* Wheel through the features one stop at a time. Inside the list, each wheel gesture (however hard the flick)
+   glides to the next item and stops there; the rest of that flick's momentum is swallowed, so a fast scroll
+   can't jump from 2 to 4. Coming in from above or below, a flick that would fly past the list lands on its
+   first or last item. Desktop only; keyboard and scrollbar keep working as before. */
+if (fine && !calm) {
+  const stops = () => fs.map((f) => { const r = f.getBoundingClientRect(); return Math.round(r.top + scrollY + r.height / 2 - innerHeight / 2); });
+  let hold = false, lastWheel = 0;
+  const ease = (t) => (t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+  function glide(to) {
+    cancelAnimationFrame(fGlide);
+    const from = scrollY, dist = to - from, dur = Math.min(720, Math.max(460, 380 + Math.abs(dist) * .35)), t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      scrollTo({ top: from + dist * ease(k), behavior: 'instant' });
+      fGlide = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    fGlide = requestAnimationFrame(step);
+  }
+  addEventListener('wheel', (e) => {
+    if (innerWidth <= 900 || e.ctrlKey) return;
+    const now = performance.now(), gap = now - lastWheel; lastWheel = now;
+    if (hold) {                                             // the flick that started the glide is still coming in
+      if (fGlide || gap < 220) { e.preventDefault(); return; }
+      hold = false;
+    }
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const A = stops(), y = scrollY, d = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1);
+    let to = null;
+    if (d > 0) { const n = A.find((a) => a > y + 2); if (n !== undefined && (y >= A[0] - 2 || y + d >= n)) to = n; }
+    else if (d < 0) { const p = A.findLast((a) => a < y - 2); if (p !== undefined && (y <= A[A.length - 1] + 2 || y + d <= p)) to = p; }
+    if (to === null) return;
+    e.preventDefault(); hold = true; glide(to);
+  }, { passive: false });
+}
+
+/* Back to top: a small notch in the nav's language. It appears once you're a screen down, the ring is your
+   scroll progress, the dial and its drip take the colour of the section you're in, hover opens a label like
+   the nav does, and a click throws a few of the page's square tiles and launches it up. */
 {
-  const tag = $('#toTop'), mist = $('#tagMist'), NS = 'http://www.w3.org/2000/svg';
+  const tag = $('#toTop');
   const secs = [...$$('section.pad')], hue = secs.map((s) => getComputedStyle(s).getPropertyValue('--h').trim());
   let shown = false, launched = null, settle = 0, curHue = '';
-  function spray() {                                        // fresh overspray each time it appears
-    mist.replaceChildren();
-    for (let k = 0; k < 46; k++) {
-      const ang = Math.random() * Math.PI * 2, r = 31 + Math.random() ** 1.6 * 22, c = document.createElementNS(NS, 'circle');
-      c.setAttribute('cx', (Math.cos(ang) * r).toFixed(1)); c.setAttribute('cy', (Math.sin(ang) * r * .96).toFixed(1));
-      c.setAttribute('r', (.5 + Math.random() * (r < 40 ? 2.2 : 1.3)).toFixed(2)); c.setAttribute('opacity', (.25 + Math.random() * .6).toFixed(2));
-      c.style.setProperty('--d', (Math.random() * 260).toFixed(0) + 'ms'); mist.appendChild(c);
-    }
-  }
   function update() {
     const max = document.documentElement.scrollHeight - innerHeight, p = max > 0 ? Math.min(1, scrollY / max) : 0;
     tag.style.setProperty('--off', (100 - p * 100).toFixed(2));
@@ -671,31 +683,28 @@ trackF();
     secs.forEach((s, i) => { const r = s.getBoundingClientRect(); if (r.top <= mid && r.bottom > mid) h = hue[i]; });
     if (h !== curHue) { curHue = h; h ? tag.style.setProperty('--tag', h) : tag.style.removeProperty('--tag'); }
     const want = scrollY > innerHeight * .8;
-    if (want !== shown) { shown = want; tag.classList.toggle('show', want); if (want) { spray(); tag.classList.remove('wobble'); void tag.offsetWidth; tag.classList.add('wobble'); } }
+    if (want !== shown) { shown = want; tag.classList.toggle('show', want); }
     if (launched && scrollY < innerHeight * .8) { launched.cancel(); launched = null; }
     clearTimeout(settle);                                    // scroll stopped part-way (you grabbed the wheel): come back
-    if (launched) settle = setTimeout(() => { if (launched && shown) { launched.cancel(); launched = null; tag.classList.remove('wobble'); void tag.offsetWidth; tag.classList.add('wobble'); } }, 400);
+    if (launched) settle = setTimeout(() => { if (launched && shown) { launched.cancel(); launched = null; } }, 400);
   }
   let traf = 0;
   addEventListener('scroll', () => { traf ||= requestAnimationFrame(() => { traf = 0; update(); }); }, { passive: true });
   addEventListener('resize', update); update();
-  if (fine && !calm) {                                      // a little magnetic pull toward the pointer
-    const inner = tag.firstElementChild;
-    tag.addEventListener('pointermove', (e) => { const r = tag.getBoundingClientRect(); inner.style.translate = `${((e.clientX - r.left) / r.width - .5) * 16}px ${((e.clientY - r.top) / r.height - .5) * 14}px`; });
-    tag.addEventListener('pointerleave', () => (inner.style.translate = ''));
-  }
   tag.addEventListener('click', () => {
     if (!calm) {
-      const r = tag.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * .43, col = getComputedStyle(tag).getPropertyValue('--tag').trim() || '#ff5b1f';
-      for (let k = 0; k < 26; k++) {                        // paint burst
-        const d = document.createElement('i'), ang = Math.random() * Math.PI * 2, v = 40 + Math.random() * 110, sz = 3 + Math.random() * 9;
-        d.className = 'spray'; d.style.cssText = `left:${cx}px;top:${cy}px;--r:${sz}px;--c:${Math.random() < .2 ? 'var(--ink)' : col}`;
+      const r = tag.querySelector('.dial').getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      for (let k = 0; k < 16; k++) {                        // a handful of the page's tiles fly out
+        const d = document.createElement('i'), ang = -Math.PI * (.05 + Math.random() * .9) - (Math.random() < .5 ? 0 : Math.PI * .1), v = 50 + Math.random() * 90;
+        d.className = 'bit'; d.style.cssText = `left:${cx}px;top:${cy}px;--c:var(--c${1 + (k % 6)})`;
         document.body.appendChild(d);
-        d.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(ang) * v}px, ${Math.sin(ang) * v + 40}px) scale(.3)`, opacity: 0 }],
-          { duration: 500 + Math.random() * 400, easing: 'cubic-bezier(.15,.7,.3,1)' }).onfinish = () => d.remove();
+        d.animate([{ transform: 'translate(0,0) rotate(0) scale(.4)', opacity: 1 },
+                   { transform: `translate(${Math.cos(ang) * v}px, ${Math.sin(ang) * v}px) rotate(${(Math.random() - .5) * 200}deg) scale(1)`, opacity: 1, offset: .55 },
+                   { transform: `translate(${Math.cos(ang) * v * 1.2}px, ${Math.sin(ang) * v + 60}px) rotate(${(Math.random() - .5) * 300}deg) scale(.6)`, opacity: 0 }],
+          { duration: 700 + Math.random() * 300, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => d.remove();
       }
-      launched = tag.animate([{ transform: 'none' }, { transform: 'translateY(10px) scale(1.12, .8)', offset: .2 }, { transform: 'translateY(-115vh) rotate(-14deg) scale(.8, 1.15)' }],
-        { duration: 720, easing: 'cubic-bezier(.5, 0, .3, 1)', fill: 'forwards' });
+      launched = tag.animate([{ transform: 'none' }, { transform: 'translateY(6px) scale(1.04, .92)', offset: .18 }, { transform: 'translateY(-115vh)' }],
+        { duration: 680, easing: 'cubic-bezier(.5, 0, .3, 1)', fill: 'forwards' });
     }
     scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
   });

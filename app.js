@@ -654,16 +654,14 @@ function expandCard(card) {
   Object.assign(card.style, { top: (vh - h) / 2 + 'px', left: (vw - w) / 2 + 'px', width: w + 'px', height: h + 'px' });
   card.classList.add('expanded');
   $('#scrim').classList.add('show');
-  // Fast devices get the real curved genie on close. Its strips are built now, in idle time, while
-  // the card sits open, so closing has no setup cost. Slow devices (Smooth effects) skip this.
-  const strips = document.documentElement.classList.contains('lite') || REDUCED ? null
-    : new GenieStrips(card, { top: (vh - h) / 2, left: (vw - w) / 2, width: w, height: h });
+  // The genie on close is drawn from a snapshot of the card, taken now (in idle time) while it sits
+  // open, so closing has no setup cost. One canvas, so it runs on slower laptops too.
+  const strips = REDUCED ? null : new GenieShot(card, { top: (vh - h) / 2, left: (vw - w) / 2, width: w, height: h });
   expanded = { card, ph, strips };
 }
-// Genie, the way macOS really does it: the card is cut into thin horizontal strips. Phase 1 stretches
-// the bottom down to the dock while the sides curve into a funnel; phase 2 slides the content down
-// through it. Each strip gets a perspective transform that maps it exactly onto its slice of the
-// funnel (a trapezoid), so neighbouring strips meet edge to edge and the content bends without seams.
+// Genie, the way macOS does it. Phase 1 stretches the bottom down to the dock while the sides curve
+// into a funnel; phase 2 slides the content down through it and into the dock. funnel() describes
+// that shape; GenieShot (below) paints the card into it row by row.
 const smooth = (x) => x * x * (3 - 2 * x);
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 // matrix3d taking the rect [0,w]×[y0,y0+hb] onto quad p0 p1 p2 p3 (TL, TR, BR, BL). Heckbert's square→quad.
@@ -692,7 +690,7 @@ function funnel(r) {
       const f = smooth(smooth(clamp01((Y - T) / (ty - T)))) * c;   // S-curve: wide on top, pinches fast, long neck
       return [L + (tx - tw / 2 - L) * f, R + (tx + tw / 2 - R) * f];
     };
-    return { Y, edge };
+    return { Y, edge, top, span };
   };
   return { z, L, T, W, H, ty, shape };
 }
@@ -729,112 +727,149 @@ function genieFlat(card, done) {
   anim.onfinish = () => { done(); anim.cancel(); };
 }
 
-// Real genie (fast devices): the card is cut into horizontal strips, each a band-sized window onto
-// a copy of the card. Every strip gets a perspective map onto its own slice of a curved funnel, so
-// neighbours meet edge to edge and the content bends like macOS. Copies are expensive to lay out,
-// so they're built a few at a time in idle callbacks while the card is open, and rebuilt (again in
-// idle time) if the card's content or scroll position changes. If they aren't ready at close time,
-// the light genie runs instead, so closing never waits.
+// The genie, drawn the way macOS draws it: a picture of the card is warped one screen row at a time.
+// Each row of the funnel takes its row of the card and squeezes it between the funnel's edges at that
+// height, so the content bends smoothly into the dock with no seams and no ghosting. The picture is a
+// snapshot of the card (its DOM and the page's CSS rendered through an SVG image), taken in idle time
+// while the card sits open and refreshed when its content changes. Closing then only paints a canvas.
+// If the snapshot isn't ready (or can't be made), the light genie runs instead, so closing never waits.
 const idle = window.requestIdleCallback || ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 30));
-class GenieStrips {
+let SNAP_CSS = null;
+// The stylesheets' own source text. (Re-serialized CSSOM rules won't do: a shorthand that uses var(),
+// like `font: 13.5px var(--sans)`, comes back as empty longhands and the snapshot loses its fonts.)
+async function snapCss() {
+  if (SNAP_CSS != null) return SNAP_CSS;
+  let t = '';
+  for (const el of $$('link[rel="stylesheet"], style')) {
+    try { t += (el.tagName === 'STYLE' ? el.textContent : await (await fetch(el.href)).text()) + '\n'; } catch { /* unreachable sheet */ }
+  }
+  // Inside the snapshot there is no html/body: point those selectors at the wrapper divs.
+  t = t.replace(/:root/g, '.snap-root')
+    .replace(/(^|[\s,>+~(}])html(?=[\s.,:[>{#)])/g, '$1.snap-root')
+    .replace(/(^|[\s,>+~(}])body(?=[\s.,:[>{#)])/g, '$1.snap-body');
+  return (SNAP_CSS = t.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+}
+const imgCache = new Map();
+function imgData(im) {
+  const key = im.currentSrc || im.src;
+  if (imgCache.has(key)) return imgCache.get(key);
+  if (!im.complete || !im.naturalWidth) return null;
+  let url = null;
+  try { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); url = c.toDataURL(); } catch { /* cross-origin */ }
+  imgCache.set(key, url);
+  return url;
+}
+const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+async function snapshotCard(card, w, h) {
+  const c = card.cloneNode(true), src = [card, ...$$('*', card)], dst = [c, ...$$('*', c)];
+  src.forEach((s, i) => {                       // live state that cloning and serializing can't see
+    const d = dst[i];
+    if (s.tagName === 'TEXTAREA') d.textContent = s.value;
+    else if (s.tagName === 'INPUT') {
+      if (s.type === 'checkbox' || s.type === 'radio') s.checked ? d.setAttribute('checked', '') : d.removeAttribute('checked');
+      else d.setAttribute('value', s.value);
+    } else if (s.tagName === 'IMG') {
+      const u = imgData(s); d.removeAttribute('loading'); d.removeAttribute('srcset');
+      u ? d.setAttribute('src', u) : d.removeAttribute('src');
+    } else if (s.tagName === 'CANVAS' && s.width) {
+      try { const im = document.createElement('img'); im.src = s.toDataURL(); im.className = s.className; im.style.cssText = s.style.cssText;
+        im.style.width = s.offsetWidth + 'px'; im.style.height = s.offsetHeight + 'px'; d.replaceWith(im); } catch { /* tainted */ }
+    }
+    if (i && (s.scrollTop || s.scrollLeft)) {   // keep scrolled lists where they are
+      d.style.overflow = 'hidden';
+      [...d.children].forEach((k) => { k.style.translate = `${-s.scrollLeft}px ${-s.scrollTop}px`; });
+    }
+  });
+  c.classList.remove('floating'); c.classList.add('genie', 'settled');
+  c.style.cssText = `position:relative;top:0;left:0;margin:0;width:${w}px;height:${h}px;transform:none;visibility:visible;animation:none;transition:none`;
+  const html = document.documentElement, body = document.body, cs = getComputedStyle(html);
+  let vars = '';
+  for (const p of cs) if (p.startsWith('--')) vars += `${p}:${cs.getPropertyValue(p)};`;
+  const attrs = (el) => [...el.attributes].filter((a) => a.name !== 'style' && a.name !== 'class').map((a) => `${a.name}="${escAttr(a.value)}"`).join(' ');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject x="0" y="0" width="${w}" height="${h}">`
+    + `<div xmlns="http://www.w3.org/1999/xhtml" class="snap-root ${escAttr(html.className)}" ${attrs(html)} style="${escAttr(vars)}">`
+    + `<style>${await snapCss()}</style>`
+    + `<div class="snap-body ${escAttr(body.className)}" ${attrs(body)} style="margin:0;padding:0;overflow:hidden;background:none;width:${w}px;height:${h}px">`
+    + `<div class="board" style="display:block;margin:0;padding:0;gap:0;background:none;transform:none;width:${w}px;height:${h}px">`
+    + new XMLSerializer().serializeToString(c)
+    + '</div></div></div></foreignObject></svg>';
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  await img.decode();
+  // Rasterize at screen resolution so the warp stays sharp.
+  const k = Z() * (devicePixelRatio || 1), out = document.createElement('canvas');
+  out.width = Math.round(w * k); out.height = Math.round(h * k);
+  const ctx = out.getContext('2d'); ctx.scale(k, k); ctx.drawImage(img, 0, 0, w, h);
+  return out;
+}
+
+class GenieShot {
   constructor(card, rect) {
     this.card = card; this.rect = rect;           // the card's open position, in board pixels
-    this.N = 18; this.ready = false; this.gen = 0;
-    this.layer = null; this.bands = []; this.anims = [];
+    this.ready = false; this.gen = 0; this.src = null;
     // Live content (the clock, a running stopwatch, hover highlights) changes many times a second.
-    // Those are soft changes: the strips already built stay usable and get refreshed in the
-    // background at most once a second or so. Before, every tick threw the strips away and restarted
-    // a debounce that a 200 ms stopwatch never let finish, so closing fell back to the flat genie at
-    // random. Scrolling or typing are hard changes: old strips would show the wrong content.
+    // Those are soft changes: the snapshot already made stays usable and is refreshed in the background
+    // at most about once a second. Scrolling or typing are hard changes: an old snapshot would show the
+    // wrong content, so it isn't used until the new one lands (a few dozen ms later).
     this.mo = new MutationObserver(() => this.invalidate(false));
     this.mo.observe(card, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-view'] });
     this.onScroll = () => this.invalidate(true);
     card.addEventListener('scroll', this.onScroll, true);
     card.addEventListener('input', this.onScroll, true);
-    this.timer = setTimeout(() => this.build(), 520);   // after the open animation has settled
+    this.timer = setTimeout(() => this.build(), 460);   // once the open animation has settled
   }
   invalidate(hard) {
-    if (hard) { this.ready = false; this.gen++; clearTimeout(this.timer); this.timer = setTimeout(() => this.build(), 300); return; }
-    if (!this.timer) this.timer = setTimeout(() => this.build(), 1200);   // throttle, not debounce
+    if (hard) { this.ready = false; this.gen++; clearTimeout(this.timer); this.timer = setTimeout(() => this.build(), 150); return; }
+    if (!this.timer) this.timer = setTimeout(() => this.build(), 1000);   // throttle, not debounce
   }
   build() {
     this.timer = null;
-    const gen = ++this.gen, { card, N } = this, { top, left, width: w, height: hgt } = this.rect, hl = hgt / N;
-    const base = card.cloneNode(true);
-    base.classList.remove('floating', 'genie'); base.classList.add('genie-card', 'settled');
-    base.removeAttribute('style'); base.setAttribute('inert', ''); base.setAttribute('aria-hidden', 'true');
-    $$('[id]', base).forEach((el) => el.removeAttribute('id'));
-    const sel = '.card-b, .list, .ranked, .todos, .ws, textarea';
-    const scrolls = $$(sel, card).map((el) => [el.scrollTop, el.scrollLeft]), ta = $('textarea', card)?.value;
-    const layer = document.createElement('div'); layer.className = 'genie-layer';
-    document.body.appendChild(layer);
-    this.pending?.remove(); this.pending = layer;
-    const bands = [];
-    let i = 0;
-    const drop = () => { layer.remove(); if (this.pending === layer) this.pending = null; };
-    const work = (dl) => {
-      if (gen !== this.gen || this.dead) { drop(); return; }
-      do {
-        const band = document.createElement('div'); band.className = 'genie-band';
-        Object.assign(band.style, { left: left + 'px', top: top + i * hl + 'px', width: w + 'px', height: hl + 1 + 'px' });
-        const c = base.cloneNode(true);
-        Object.assign(c.style, { top: -i * hl + 'px', width: w + 'px', height: hgt + 'px' });
-        band.appendChild(c); layer.appendChild(band); bands.push(band);
-        $$(sel, c).forEach((el, k) => { if (scrolls[k]) [el.scrollTop, el.scrollLeft] = scrolls[k]; });
-        if (ta != null) { const t = $('textarea', c); if (t) t.value = ta; }
-        i++;
-      } while (i < N && dl.timeRemaining() > 4);
-      if (i < N) { idle(work, { timeout: 500 }); return; }
-      const key = this.geomKey(), anims = this.prime(bands);
-      // Swap in once the new strips have been painted (two frames later). Until then the previous
-      // set, if still valid, keeps serving a close — there is never a gap with nothing ready.
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (gen !== this.gen || this.dead) { anims.forEach((a) => a.cancel()); drop(); return; }
-        this.anims.forEach((a) => a.cancel()); this.layer?.remove();
-        this.layer = layer; this.bands = bands; this.anims = anims; this.key = key; this.pending = null;
-        this.ready = true;
-      }));
-    };
-    idle(work, { timeout: 500 });
+    const gen = ++this.gen;
+    idle(async () => {
+      if (gen !== this.gen || this.dead) return;
+      try {
+        const src = await snapshotCard(this.card, this.rect.width, this.rect.height);
+        if (gen !== this.gen || this.dead) return;
+        this.src = src; this.ready = true;
+      } catch { /* keep whatever was ready; the light genie covers the rest */ }
+    }, { timeout: 300 });
   }
-  // Play the curved genie from the card's current screen position. Returns false if not ready.
+  // Play the genie from the card's current screen position. Returns false if not ready.
   play(done) {
-    if (!this.ready || !this.layer) return false;
-    if (this.geomKey() !== this.key) { const f = this.frames(this.bands); this.anims.forEach((a, i) => a.effect.setKeyframes(f[i])); }  // window moved since prep
+    if (!this.ready || !this.src) return false;
     this.stop();
-    this.pending?.remove(); this.pending = null;
-    this.layer.classList.add('run');
+    const { H, ty, shape } = funnel(this.card.getBoundingClientRect());
+    const z = Z(), dpr = devicePixelRatio || 1, vw = innerWidth, vh = innerHeight;
+    const cv = document.createElement('canvas');
+    cv.className = 'genie-canvas'; cv.width = Math.ceil(vw * dpr); cv.height = Math.ceil(vh * dpr);
+    cv.style.width = vw / z + 'px'; cv.style.height = vh / z + 'px';   // the page is zoomed by z
+    document.body.appendChild(cv); this.cv = cv;
+    const ctx = cv.getContext('2d'), src = this.src, sw = src.width, perRow = src.height / H;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    const D = document.documentElement.classList.contains('lite') ? 500 : 580, t0 = performance.now(), step = 1 / Math.min(2, dpr);
+    const draw = (t) => {
+      const { edge, top, span } = shape(genieEase(t));
+      ctx.clearRect(0, 0, vw, vh);
+      ctx.globalAlpha = t < .9 ? 1 : 1 - (t - .9) / .1;   // the last sliver melts into the dock
+      const y0 = Math.max(0, top), y1 = Math.min(ty, top + span, vh), k = H / span;   // card rows per screen row
+      for (let Y = y0; Y < y1; Y += step) {
+        const [l, r] = edge(Y + step / 2);
+        ctx.drawImage(src, 0, (Y - top) * k * perRow, sw, Math.max(1, step * k * perRow), l, Y, r - l, step + .5);
+      }
+    };
     this.card.style.visibility = 'hidden';
-    this.anims[0].onfinish = () => { done(); this.destroy(); };
-    this.anims.forEach((a) => a.play());
+    draw(0);
+    const frame = (now) => {
+      const t = Math.min(1, (now - t0) / D);
+      draw(t);
+      if (t < 1) { this.raf = requestAnimationFrame(frame); return; }
+      done(); this.destroy();
+    };
+    this.raf = requestAnimationFrame(frame);
     return true;
   }
-  geomKey() { const r = this.card.getBoundingClientRect(), d = $('#dock').getBoundingClientRect(); return [r.left, r.top, r.width, r.height, d.left, d.top, d.width].map(Math.round).join(); }
-  // Keyframes for every strip: a perspective map onto its slice of the funnel at each moment.
-  frames(bands) {
-    const { z, L, T, H, ty, shape } = funnel(this.card.getBoundingClientRect());
-    const N = this.N, h = H / N, K = 32;
-    const frames = bands.map(() => []);
-    for (let k = 0; k <= K; k++) {
-      const t = k / K, { Y, edge } = shape(genieEase(t)), op = genieFade(t);
-      for (let i = 0; i < N; i++) {
-        const Y0 = Math.min(Y(i * h), ty - .02), Y1 = Math.max(Y0 + .02, Y((i + 1) * h));
-        const [l0, r0] = edge(Y0), [l1, r1] = edge(Y1), oy = T + i * h;
-        const Q = (X, Yv) => [(X - L) / z, (Yv - oy) / z];
-        frames[i].push({ offset: t, opacity: op, transform: quadMatrix(this.rect.width, 0, this.rect.height / N, Q(l0, Y0), Q(r0, Y0), Q(r1, Y1), Q(l1, Y1)) });
-      }
-    }
-    return frames;
-  }
-  // Create the animations now, paused on frame 0. Starting a transform animation makes the browser
-  // repaint each strip's whole card copy; doing it here, in idle time while the card is open, means
-  // closing only has to press play.
-  prime(bands) {
-    const f = this.frames(bands);
-    return bands.map((b, i) => { const a = b.animate(f[i], { duration: 560, easing: 'linear', fill: 'both' }); a.pause(); return a; });
-  }
   stop() { this.gen++; clearTimeout(this.timer); this.timer = null; this.mo.disconnect(); this.card.removeEventListener('scroll', this.onScroll, true); this.card.removeEventListener('input', this.onScroll, true); }
-  destroy() { this.dead = true; this.stop(); this.anims.forEach((a) => a.cancel()); this.layer?.remove(); this.pending?.remove(); this.layer = this.pending = null; }
+  destroy() { this.dead = true; this.stop(); cancelAnimationFrame(this.raf); this.cv?.remove(); this.cv = null; this.src = null; }
 }
 
 function collapseCard() {
